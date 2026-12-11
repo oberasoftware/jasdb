@@ -7,6 +7,8 @@ import com.oberasoftware.jasdb.api.model.Bag;
 import com.oberasoftware.jasdb.api.engine.MetadataStore;
 import com.oberasoftware.jasdb.api.engine.ConfigurationLoader;
 import com.oberasoftware.jasdb.api.exceptions.JasDBStorageException;
+import jakarta.annotation.PreDestroy;
+import jakarta.annotation.PreDestroy;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -119,6 +121,36 @@ public class LocalStorageServiceFactoryImplTest {
         verify(metadataStore, times(1)).addBag(bagMetaArgumentCaptor.capture());
         assertThat(bagMetaArgumentCaptor.getValue().getName(), is(NONEXISTING_BAG));
 
+    }
+
+    @Test
+    public void failedOpenClosesPartiallyInitializedStorageService() throws Exception {
+        when(metadataStore.getInstance(TEST_INSTANCE)).thenReturn(new InstanceMeta(TEST_INSTANCE, jasdbHomeFolder));
+        when(metadataStore.containsBag(TEST_INSTANCE, TEST_BAG_NAME)).thenReturn(true);
+        doThrow(new JasDBStorageException("injected coordinator recovery failure"))
+                .when(storageService).openService(configuration);
+
+        assertThrows(JasDBStorageException.class,
+                () -> storageServiceFactory.getOrCreateStorageService(TEST_INSTANCE, TEST_BAG_NAME));
+
+        verify(storageService).closeService();
+    }
+
+    @Test
+    public void destroyCallbackClosesEveryStorageServiceAfterFailure() throws Exception {
+        when(metadataStore.getInstance(TEST_INSTANCE)).thenReturn(new InstanceMeta(TEST_INSTANCE, jasdbHomeFolder));
+        when(metadataStore.containsBag(TEST_INSTANCE, TEST_BAG_NAME)).thenReturn(true);
+        storageServiceFactory.getOrCreateStorageService(TEST_INSTANCE, TEST_BAG_NAME);
+        storageServiceFactory.getOrCreateStorageService(TEST_INSTANCE, "bag2");
+        doThrow(new JasDBStorageException("injected close failure")).when(storageService).closeService();
+
+        assertNotNull(LocalStorageServiceFactoryImpl.class
+                .getMethod("shutdownServiceFactory")
+                .getAnnotation(PreDestroy.class));
+        assertThrows(JasDBStorageException.class, storageServiceFactory::shutdownServiceFactory);
+
+        verify(storageService).closeService();
+        verify(storageService2).closeService();
     }
 
     @Test(expected = JasDBStorageException.class)

@@ -13,28 +13,35 @@ import java.util.concurrent.locks.ReentrantLock;
  */
 public class ResourceLockManager {
     private int sharedLocks;
+    private boolean semaphoreHeldByReaders;
 
-    private ReentrantLock sharedResourceLock;
-    private Semaphore exclusiveResourceLock;
-    private boolean resourceValid = true;
+    private final ReentrantLock sharedResourceLock;
+    private final Semaphore exclusiveResourceLock;
+    private volatile boolean resourceValid = true;
 
     private long ownerThreadId = -1;
 
     public ResourceLockManager() {
         sharedResourceLock = new ReentrantLock();
-        exclusiveResourceLock = new Semaphore(1);
+        exclusiveResourceLock = new Semaphore(1, true);
     }
 
     public void exclusiveLock() {
-        if(resourceValid) {
-            try {
-                exclusiveResourceLock.acquire();
-                ownerThreadId = Thread.currentThread().getId();
-            } catch(InterruptedException e) {
-                throw new RuntimeException("Unable to get writelock", e);
-            }
-        } else {
+        if(!resourceValid) {
             throw new LockingException("Resource is no longer valid, lock not allowed");
+        }
+        try {
+            exclusiveResourceLock.acquire();
+            if(!resourceValid) {
+                exclusiveResourceLock.release();
+                throw new LockingException("Resource is no longer valid, lock not allowed");
+            }
+            ownerThreadId = Thread.currentThread().getId();
+        } catch(InterruptedException e) {
+            Thread.currentThread().interrupt();
+            LockingException failure = new LockingException("Interrupted while waiting for exclusive resource lock");
+            failure.initCause(e);
+            throw failure;
         }
     }
 
@@ -43,28 +50,51 @@ public class ResourceLockManager {
     }
 
     public void exclusiveUnlock() {
-        ownerThreadId = -1;
-        exclusiveResourceLock.release();
+        exclusiveUnlock(false);
     }
 
     public void exclusiveUnlock(boolean invalidate) {
-        if(invalidate) {
-            resourceValid = false;
+        sharedResourceLock.lock();
+        try {
+            if(invalidate) {
+                resourceValid = false;
+            }
+            ownerThreadId = -1;
+            if(sharedLocks > 0) {
+                semaphoreHeldByReaders = true;
+            } else {
+                exclusiveResourceLock.release();
+            }
+        } finally {
+            sharedResourceLock.unlock();
         }
-        exclusiveResourceLock.release();
     }
 
     public void sharedLock() {
+        boolean semaphoreAcquired = false;
         try {
-            sharedResourceLock.lock();
-            if(sharedLocks == 0) {
-                if(ownerThreadId == -1 || Thread.currentThread().getId() != ownerThreadId) {
-                    exclusiveResourceLock.acquire();
+            sharedResourceLock.lockInterruptibly();
+            try {
+                if(!resourceValid) {
+                    throw new LockingException("Resource is no longer valid, lock not allowed");
                 }
+                if((sharedLocks > 0 && semaphoreHeldByReaders)
+                        || Thread.currentThread().getId() == ownerThreadId) {
+                    sharedLocks++;
+                    return;
+                }
+            } finally {
+                sharedResourceLock.unlock();
             }
+
+            exclusiveResourceLock.acquire();
+            semaphoreAcquired = true;
+            sharedResourceLock.lockInterruptibly();
             try {
                 if(resourceValid) {
+                    semaphoreHeldByReaders = true;
                     sharedLocks++;
+                    semaphoreAcquired = false;
                 } else {
                     throw new LockingException("Resource is no longer valid, lock not allowed");
                 }
@@ -72,18 +102,31 @@ public class ResourceLockManager {
                 sharedResourceLock.unlock();
             }
         } catch(InterruptedException e) {
-            throw new RuntimeException("Unable to get readlock", e);
+            Thread.currentThread().interrupt();
+            LockingException failure = new LockingException("Interrupted while waiting for shared resource lock");
+            failure.initCause(e);
+            throw failure;
+        } finally {
+            if(semaphoreAcquired) {
+                exclusiveResourceLock.release();
+            }
         }
     }
 
     public void sharedUnlock() {
         sharedResourceLock.lock();
-        sharedLocks--;
-        if(sharedLocks == 0) {
-            exclusiveResourceLock.release();
+        try {
+            if(sharedLocks <= 0) {
+                throw new IllegalStateException("Shared resource lock is not held");
+            }
+            sharedLocks--;
+            if(sharedLocks == 0 && semaphoreHeldByReaders) {
+                semaphoreHeldByReaders = false;
+                exclusiveResourceLock.release();
+            }
+        } finally {
+            sharedResourceLock.unlock();
         }
-
-        sharedResourceLock.unlock();
     }
 
     public boolean isResourceValid() {

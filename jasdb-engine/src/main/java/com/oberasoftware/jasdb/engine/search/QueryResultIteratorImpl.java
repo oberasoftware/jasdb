@@ -23,6 +23,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Iterator;
+import java.util.NoSuchElementException;
 
 public class QueryResultIteratorImpl implements QueryResult {
 	private Logger log = LoggerFactory.getLogger(QueryResultIteratorImpl.class);
@@ -31,6 +32,7 @@ public class QueryResultIteratorImpl implements QueryResult {
 	private SearchLimit limit;
 	private int currentIndex = 0;
     private RecordWriter<UUIDKey> recordWriter;
+    private boolean closed;
 	
 	protected QueryResultIteratorImpl(IndexSearchResultIterator indexIterator, SearchLimit limit, RecordWriter<UUIDKey> recordWriter) {
 		this.indexIterator = indexIterator;
@@ -40,7 +42,7 @@ public class QueryResultIteratorImpl implements QueryResult {
 	
 	@Override
 	public boolean hasNext() {
-		return indexIterator != null && indexIterator.hasNext() && !limit.isMaxReached(currentIndex);
+		return !closed && indexIterator != null && indexIterator.hasNext() && !limit.isMaxReached(currentIndex);
 	}
 
 	@Override
@@ -59,11 +61,11 @@ public class QueryResultIteratorImpl implements QueryResult {
 						log.warn("Could not find record: {}", documentKey);
 					}
 				} catch(JasDBStorageException e) {
-					throw new RuntimeJasDBException("Unable to iterate over query result, no record pointer found in index");
+					throw new RuntimeJasDBException("Unable to iterate over query result, no record pointer found in index", e);
 				}
 			}
 		}
-		return null;
+		throw new NoSuchElementException("No more query results are available");
 	}
 	
 	public long size() {
@@ -87,11 +89,11 @@ public class QueryResultIteratorImpl implements QueryResult {
 
     @Override
     public void close() {
-
+        closed = true;
     }
 
     @Override
     public boolean isClosed() {
-        return false;
+        return closed;
     }
 }

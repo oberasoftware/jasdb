@@ -21,12 +21,19 @@ public class BlockDataInputStream extends ClonableDataStream {
     private long dataMark = 0;
     private final long dataLength;
     private DataBlockImpl currentBlock;
-    private DataBlockFactory dataBlockFactory;
+    private final DataBlockFactory dataBlockFactory;
+    private boolean ownsCurrentBlock;
+    private boolean closed;
 
-    private DataBlockImpl startBlock;
-    private int initialOffset;
+    private final DataBlockImpl startBlock;
+    private final int initialOffset;
 
     public BlockDataInputStream(DataBlockImpl startBlock, final int offset, final long dataLength, DataBlockFactory dataBlockFactory) {
+        this(startBlock, offset, dataLength, dataBlockFactory, false);
+    }
+
+    BlockDataInputStream(DataBlockImpl startBlock, final int offset, final long dataLength,
+                         DataBlockFactory dataBlockFactory, boolean ownsStartBlock) {
         this.dataBlockFactory = dataBlockFactory;
         this.dataLength = dataLength;
         this.blockMark = offset;
@@ -34,11 +41,19 @@ public class BlockDataInputStream extends ClonableDataStream {
         this.blockSize = dataBlockFactory.getBlockSize();
         this.startBlock = startBlock;
         this.initialOffset = offset;
+        this.ownsCurrentBlock = ownsStartBlock;
     }
 
     @Override
     public BlockDataInputStream clone() throws CloneNotSupportedException {
-        return new BlockDataInputStream(startBlock, initialOffset, dataLength, dataBlockFactory);
+        try {
+            DataBlockImpl clonedStart = (DataBlockImpl) dataBlockFactory.loadBlock(startBlock.getPosition());
+            return new BlockDataInputStream(clonedStart, initialOffset, dataLength, dataBlockFactory, true);
+        } catch(JasDBStorageException e) {
+            CloneNotSupportedException failure = new CloneNotSupportedException("Unable to retain start block for cloned stream");
+            failure.initCause(e);
+            throw failure;
+        }
     }
 
     @Override
@@ -57,6 +72,18 @@ public class BlockDataInputStream extends ClonableDataStream {
 
     @Override
     public int read(byte[] b, int bufferOffset, int readLength) throws IOException {
+        if(closed) {
+            throw new IOException("Stream is closed");
+        }
+        if(b == null) {
+            throw new NullPointerException("Target buffer cannot be null");
+        }
+        if(bufferOffset < 0 || readLength < 0 || readLength > b.length - bufferOffset) {
+            throw new IndexOutOfBoundsException("Invalid buffer offset or read length");
+        }
+        if(readLength == 0) {
+            return 0;
+        }
         try {
             LOG.debug("Reading into byte array of length: {}", readLength);
             if(dataMark < dataLength) {
@@ -65,12 +92,15 @@ public class BlockDataInputStream extends ClonableDataStream {
                 int readAmount = 0;
 
                 while(dataMark < dataLength && readAmount < readLength) {
+                    DataBlockImpl lockedBlock = currentBlock;
+                    boolean advanceBlock = false;
+                    long nextBlockPosition = -1;
                     try {
-                        LOG.debug("Reading from block: {} marker: {}", currentBlock, blockMark);
+                        LOG.debug("Reading from block: {} marker: {}", lockedBlock, blockMark);
                         LOG.debug("Data mark: {} data length: {}", dataMark, dataLength);
-                        currentBlock.getLockManager().readLock();
+                        lockedBlock.getLockManager().readLock();
                         int blockRemaining = blockSize - blockMark;
-                        ByteBuffer buffer = currentBlock.getBuffer().duplicate();
+                        ByteBuffer buffer = lockedBlock.getBuffer().duplicate();
 
                         buffer.position(blockMark);
 
@@ -79,9 +109,8 @@ public class BlockDataInputStream extends ClonableDataStream {
 
                             buffer.get(b, bufferOffset, blockRemaining);
                             blockMark = DataBlockHeader.HEADER_SIZE;
-                            currentBlock.getLockManager().readUnlock();
-                            currentBlock = (DataBlockImpl) dataBlockFactory.loadBlock(currentBlock.getHeader().getNext());
-                            currentBlock.getLockManager().readLock();
+                            nextBlockPosition = lockedBlock.getHeader().getNext();
+                            advanceBlock = true;
                             bufferOffset += blockRemaining;
                             dataMark += blockRemaining;
                             readAmount += blockRemaining;
@@ -96,7 +125,15 @@ public class BlockDataInputStream extends ClonableDataStream {
                             readAmount += len;
                         }
                     } finally {
-                        currentBlock.getLockManager().readUnlock();
+                        lockedBlock.getLockManager().readUnlock();
+                    }
+                    if(advanceBlock) {
+                        DataBlockImpl nextBlock = (DataBlockImpl) dataBlockFactory.loadBlock(nextBlockPosition);
+                        if(ownsCurrentBlock) {
+                            dataBlockFactory.releaseBlock(lockedBlock.getPosition());
+                        }
+                        currentBlock = nextBlock;
+                        ownsCurrentBlock = true;
                     }
                 }
 
@@ -106,6 +143,22 @@ public class BlockDataInputStream extends ClonableDataStream {
             }
         } catch(JasDBStorageException e) {
             throw new IOException("", e);
+        }
+    }
+
+    @Override
+    public void close() throws IOException {
+        if(!closed) {
+            closed = true;
+            if(ownsCurrentBlock) {
+                try {
+                    dataBlockFactory.releaseBlock(currentBlock.getPosition());
+                } catch(JasDBStorageException e) {
+                    throw new IOException("Unable to release data block", e);
+                } finally {
+                    ownsCurrentBlock = false;
+                }
+            }
         }
     }
 

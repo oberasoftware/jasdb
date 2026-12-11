@@ -1,20 +1,18 @@
 package com.oberasoftware.jasdb.writer.transactional;
 
 import com.oberasoftware.jasdb.api.exceptions.JasDBStorageException;
+import com.oberasoftware.jasdb.api.exceptions.RuntimeJasDBException;
 import com.oberasoftware.jasdb.api.storage.RecordIterator;
 import com.oberasoftware.jasdb.api.storage.RecordResult;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.Iterator;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 
 /**
  * @author Renze de Vries
  */
 public class RecordIteratorImpl implements RecordIterator {
-    private static final Logger LOG = LoggerFactory.getLogger(RecordIteratorImpl.class);
-
     private Writer recordWriter;
 
     private long nextRecordPointer;
@@ -46,17 +44,25 @@ public class RecordIteratorImpl implements RecordIterator {
 
     @Override
     public boolean hasNext() {
-        if(nextLoadedRecord == null) {
+        if(nextLoadedRecord == null && (limit == -1 || foundRecords < limit)) {
             loadNextRecord();
         }
 
-        return nextLoadedRecord != null && (foundRecords <= limit || limit == -1);
+        return nextLoadedRecord != null;
     }
 
     private void loadNextRecord() {
         try {
+            if(nextRecordPointer >= recordWriter.getDiskSize()) {
+                nextLoadedRecord = null;
+                return;
+            }
             RecordResultImpl foundRecord;
             do {
+                if(nextRecordPointer >= recordWriter.getDiskSize()) {
+                    nextLoadedRecord = null;
+                    return;
+                }
                 foundRecord = recordWriter.readRecord(() -> Optional.of(nextRecordPointer));
                 nextRecordPointer = nextRecordPointer + foundRecord.getRecordSize();
             } while(foundRecord.getRecordFlag() != RECORD_FLAG.ACTIVE && foundRecord.getRecordFlag() != RECORD_FLAG.EMPTY);
@@ -68,15 +74,15 @@ public class RecordIteratorImpl implements RecordIterator {
                 nextLoadedRecord = null;
             }
         } catch(JasDBStorageException e) {
-            LOG.error("Unable to find next record, error accessing storage", e);
+            throw new RuntimeJasDBException("Unable to iterate record store", e);
         }
 
     }
 
     @Override
     public RecordResultImpl next() {
-        if(nextLoadedRecord == null) {
-            loadNextRecord();
+        if(!hasNext()) {
+            throw new NoSuchElementException("No more records are available");
         }
 
         RecordResultImpl loadedRecord = nextLoadedRecord;

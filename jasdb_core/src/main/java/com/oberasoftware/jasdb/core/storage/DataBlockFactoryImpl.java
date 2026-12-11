@@ -42,7 +42,11 @@ public class DataBlockFactoryImpl implements DataBlockFactory {
     public void open() throws JasDBStorageException {
         try {
             //make sure we always allow the header block first, which is one data block
-            long initialPosition = fileChannel.size() > 0 ? fileChannel.size() : blockSize;
+            long fileSize = fileChannel.size();
+            if(fileSize > 0 && fileSize % blockSize != 0) {
+                throw new JasDBStorageException("Data block file size is not aligned to the configured block size");
+            }
+            long initialPosition = fileSize > 0 ? fileSize : blockSize;
             this.nextPosition = new AtomicLong(initialPosition);
         } catch(IOException e) {
             throw new JasDBStorageException("Unable to open file channel for data block storage", e);
@@ -71,6 +75,9 @@ public class DataBlockFactoryImpl implements DataBlockFactory {
 
     @Override
     public DataBlock loadBlock(long position) throws JasDBStorageException {
+        if(position < 0 || position % blockSize != 0 || position >= nextPosition.get()) {
+            throw new JasDBStorageException("Invalid or unallocated data block position");
+        }
         BlockEntry<DataBlock> blockEntry = activeBlockRegion.getEntry(position);
         if(blockEntry != null) {
             blockEntry.incrementBlockCount();
@@ -83,10 +90,13 @@ public class DataBlockFactoryImpl implements DataBlockFactory {
 
                 DataBlock dataBlock = new DataBlockImpl(position, this, mappedByteBuffer);
                 BlockEntry<DataBlock> entry = new BlockEntry<>(dataBlock);
-                entry.incrementBlockCount();
-                activeBlockRegion.putEntry(position, entry);
+                BlockEntry<DataBlock> canonicalEntry = activeBlockRegion.putEntry(position, entry);
+                canonicalEntry.incrementBlockCount();
+                if(canonicalEntry != entry) {
+                    dataBlock.close();
+                }
 
-                return dataBlock;
+                return canonicalEntry.getValue();
             } catch(IOException e) {
                 throw new JasDBStorageException("Unable to map filechannel to memory", e);
             }
@@ -121,7 +131,10 @@ public class DataBlockFactoryImpl implements DataBlockFactory {
 
     @Override
     public void releaseBlock(long position) throws JasDBStorageException {
-        activeBlockRegion.getEntry(position).decrementBlockCount();
+        BlockEntry<DataBlock> entry = activeBlockRegion.getEntry(position);
+        if(entry != null) {
+            entry.decrementBlockCount();
+        }
     }
 
     @Override

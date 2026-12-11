@@ -209,12 +209,14 @@ public class LeaveBlockImpl implements LeaveBlock {
 
     public void addKey(Key key) {
         leaves.put(key, key);
+        leaveProperties.setModified(true);
     }
 
     private void addKeys(List<Key> keys) {
         for(Key key : keys) {
             leaves.put(key, key);
         }
+        leaveProperties.setModified(true);
     }
 
     @Override

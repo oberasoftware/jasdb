@@ -20,6 +20,8 @@ public interface Writer {
 
     void closeWriter() throws JasDBStorageException;
 
+    void flush() throws JasDBStorageException;
+
     RecordResultImpl readRecord(Supplier<Optional<Long>> recordPointerSupplier) throws DatastoreException;
 
     Long writeRecord(String recordContents, Consumer<Long> postWriteAction) throws DatastoreException;

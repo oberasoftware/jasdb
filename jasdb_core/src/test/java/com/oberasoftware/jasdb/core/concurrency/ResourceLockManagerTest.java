@@ -11,8 +11,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -121,5 +124,88 @@ public class ResourceLockManagerTest {
             executorService.shutdown();
         }
         Assert.assertFalse(lockManager.isResourceValid());
+    }
+
+    @Test
+    public void sharedLockAfterExclusiveUnlockStillBlocksAnotherExclusiveOwner() throws Exception {
+        ResourceLockManager lockManager = new ResourceLockManager();
+        lockManager.exclusiveLock();
+        lockManager.exclusiveUnlock(false);
+        lockManager.sharedLock();
+
+        ExecutorService executorService = Executors.newSingleThreadExecutor();
+        Future<Void> concurrentExclusive = executorService.submit(() -> {
+            lockManager.exclusiveLock();
+            lockManager.exclusiveUnlock(false);
+            return null;
+        });
+        try {
+            assertThrows(TimeoutException.class, () -> concurrentExclusive.get(100, TimeUnit.MILLISECONDS));
+        } finally {
+            lockManager.sharedUnlock();
+            executorService.shutdownNow();
+        }
+    }
+
+    @Test
+    public void exclusiveWaiterIsRejectedAfterResourceIsInvalidated() throws Exception {
+        ResourceLockManager lockManager = new ResourceLockManager();
+        lockManager.sharedLock();
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch invalidatorStarted = new CountDownLatch(1);
+        Future<Void> invalidator = executor.submit(() -> {
+            invalidatorStarted.countDown();
+            lockManager.exclusiveLock();
+            lockManager.exclusiveUnlock(true);
+            return null;
+        });
+        invalidatorStarted.await(1, TimeUnit.SECONDS);
+        Future<Void> waiter = executor.submit(() -> {
+            lockManager.exclusiveLock();
+            return null;
+        });
+        lockManager.sharedUnlock();
+        invalidator.get(1, TimeUnit.SECONDS);
+        ExecutionException failure = assertThrows(ExecutionException.class, () -> waiter.get(1, TimeUnit.SECONDS));
+        assertTrue(failure.getCause() instanceof LockingException);
+        executor.shutdownNow();
+    }
+
+    @Test
+    public void interruptedExclusiveWaitPreservesInterruptStatus() throws Exception {
+        ResourceLockManager lockManager = new ResourceLockManager();
+        lockManager.sharedLock();
+        AtomicBoolean interruptPreserved = new AtomicBoolean();
+        CountDownLatch waiting = new CountDownLatch(1);
+        Thread thread = new Thread(() -> {
+            waiting.countDown();
+            try {
+                lockManager.exclusiveLock();
+            } catch(LockingException e) {
+                interruptPreserved.set(Thread.currentThread().isInterrupted());
+            }
+        });
+        thread.start();
+        waiting.await(1, TimeUnit.SECONDS);
+        thread.interrupt();
+        thread.join(1000);
+        lockManager.sharedUnlock();
+        assertTrue(interruptPreserved.get());
+    }
+
+    @Test
+    public void exclusiveOwnerCanUnlockWhileSharedWaiterIsBlocked() throws Exception {
+        ResourceLockManager lockManager = new ResourceLockManager();
+        lockManager.exclusiveLock();
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        Future<Void> waiter = executor.submit(() -> {
+            lockManager.sharedLock();
+            lockManager.sharedUnlock();
+            return null;
+        });
+        Thread.sleep(25);
+        lockManager.exclusiveUnlock(false);
+        waiter.get(1, TimeUnit.SECONDS);
+        executor.shutdownNow();
     }
 }

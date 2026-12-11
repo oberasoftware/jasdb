@@ -15,12 +15,12 @@ import com.oberasoftware.jasdb.api.index.query.IndexSearchResultIteratorCollecti
 import com.oberasoftware.jasdb.core.index.query.IndexSearchResultIteratorImpl;
 import com.oberasoftware.jasdb.engine.query.operators.BlockMerger;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 public class AndBlockMerger implements BlockMerger {
 
@@ -42,7 +42,9 @@ public class AndBlockMerger implements BlockMerger {
             mergeIntoKeys.add(mergeKey.cloneKey(true));
         }
 
-        KeyNameMapper keyNameMapper = mergeInto.getKeyNameMapper();
+        KeyNameMapper sourceMapper = mergeInto.getKeyNameMapper();
+        KeyNameMapper keyNameMapper = sourceMapper.clone();
+        keyNameMapper.setValueMarker(sourceMapper.getValueMarker());
 
 		for(IndexSearchResultIteratorCollection collection : results) {
 			mergeCollection(collection, mergeIntoKeys, keyNameMapper);
@@ -58,27 +60,37 @@ public class AndBlockMerger implements BlockMerger {
 			collectionKeys.put(KeyUtil.getDocumentKey(collection.getKeyNameMapper(), collectionKey), collectionKey);
 		}
 
+        KeyNameMapper sourceNameMapper = collection.getKeyNameMapper();
+        List<String> sourceFields = addSourceMappings(sourceNameMapper, keyNameMapper);
+
 		for(Iterator<Key> mergeIterator = mergeIntoKeys.iterator(); mergeIterator.hasNext();) {
 			Key key = mergeIterator.next();
             Key documentKey = KeyUtil.getDocumentKey(keyNameMapper, key);
-            if(!collectionKeys.containsKey(documentKey)) {
+            Key matchingKey = collectionKeys.get(documentKey);
+            if(matchingKey == null) {
                 mergeIterator.remove();
             } else {
-                mergeKeys(key, documentKey, collection.getKeyNameMapper(), keyNameMapper);
+                mergeKeys(key, matchingKey, sourceNameMapper, keyNameMapper, sourceFields);
             }
 		}
 	}
-	
-	private void mergeKeys(Key mergeInto, Key mergeFrom, KeyNameMapper sourceNameMapper, KeyNameMapper targetNameMapper) {
-        Set<String> sourceFields = sourceNameMapper.getFieldSet();
-        sourceFields.removeAll(targetNameMapper.getFieldSet());
 
-        if(!sourceFields.isEmpty()) {
-            for(String sourceField : sourceFields) {
+    private List<String> addSourceMappings(KeyNameMapper sourceNameMapper, KeyNameMapper targetNameMapper) {
+        List<String> sourceFields = new ArrayList<>();
+        for(int i = 0; i < sourceNameMapper.size(); i++) {
+            String sourceField = sourceNameMapper.getFieldForIndex(i);
+            if(!targetNameMapper.isMapped(sourceField)) {
                 targetNameMapper.addMappedField(sourceField);
-
-                mergeInto.addKey(targetNameMapper, sourceField, mergeFrom);
+                sourceFields.add(sourceField);
             }
+        }
+        return sourceFields;
+    }
+
+    private void mergeKeys(Key mergeInto, Key mergeFrom, KeyNameMapper sourceNameMapper,
+                           KeyNameMapper targetNameMapper, List<String> sourceFields) {
+        for(String sourceField : sourceFields) {
+            mergeInto.addKey(targetNameMapper, sourceField, mergeFrom.getKey(sourceNameMapper, sourceField));
         }
 	}
 }

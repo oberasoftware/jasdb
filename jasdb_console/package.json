@@ -1,0 +1,8 @@
+{
+  "devDependencies": {
+    "gulp-watch": "^5.0.1"
+  },
+  "dependencies": {
+    "gulp": "^4.0.2"
+  }
+}

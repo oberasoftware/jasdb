@@ -1,7 +1,5 @@
 package com.oberasoftware.jasdb.core.caching;
 
-import com.google.common.base.Function;
-import com.google.common.collect.Collections2;
 import com.oberasoftware.jasdb.api.caching.CacheEntry;
 import com.oberasoftware.jasdb.api.caching.CacheRegion;
 import com.oberasoftware.jasdb.core.collections.OrderedBalancedTree;
@@ -11,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Collection;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.locks.Lock;
@@ -112,7 +111,12 @@ public class LRURegion<T extends CacheEntry> implements CacheRegion<Long, T> {
 
     @Override
     public boolean contains(Long key) {
-        return cachedBlocks.contains(key);
+        lock.lock();
+        try {
+            return cachedBlocks.contains(key);
+        } finally {
+            lock.unlock();
+        }
     }
 
     @Override
@@ -137,6 +141,9 @@ public class LRURegion<T extends CacheEntry> implements CacheRegion<Long, T> {
         lock.lock();
         try {
             EntryWrapper entryWrapper = cachedBlocks.get(key);
+            if(entryWrapper == null) {
+                return false;
+            }
             if(!entryWrapper.getEntry().isInUse()) {
                 LOG.debug("Removing entry: {}", entryWrapper);
                 try {
@@ -169,12 +176,11 @@ public class LRURegion<T extends CacheEntry> implements CacheRegion<Long, T> {
     public Collection<T> values() {
         lock.lock();
         try {
-            return Collections2.transform(cachedBlocks.values(), new Function<EntryWrapper, T>() {
-                @Override
-                public T apply(EntryWrapper entryWrapper) {
-                    return entryWrapper.getEntry();
-                }
-            });
+            Collection<T> entries = new ArrayList<>(cachedBlocks.size());
+            for(EntryWrapper wrapper : cachedBlocks.values()) {
+                entries.add(wrapper.getEntry());
+            }
+            return entries;
         } finally {
             lock.unlock();
         }
@@ -182,7 +188,12 @@ public class LRURegion<T extends CacheEntry> implements CacheRegion<Long, T> {
 
     @Override
     public int size() {
-        return cachedBlocks.size();
+        lock.lock();
+        try {
+            return cachedBlocks.size();
+        } finally {
+            lock.unlock();
+        }
     }
 
     @Override

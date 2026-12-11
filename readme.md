@@ -1,53 +1,63 @@
-JasDB is an open Document based database that can be used to store
-unstructured data. The database can be used standalone and accessed
-through a java client library or the REST interface.
+JasDB is a **High Performance Document Storage** database that can be used to store unstructured data. The database can be used standalone and accessed
+through a Java client library or the REST interface. This database is optimized for **High Performance** with **quick prototyping** with low overhead and **reduces Developer Toil** as much as possible.
 
-Also the database can be used in process of your Java application,
-ideal for embedded projects (including on Android) where a small lightweight database is needed.
+The database can be used in process of your Java application, ideal for embedded projects where a small lightweight database is needed or **quick Prototyping**.
 
 ## Features
-JasDB has the folowing features:
+JasDB has the following features:
+* Document Storage with Flexible Query support
+* API First developed, API for any DB operation
+* Java client API (both for remote over REST and local via embedded mode)
 * Lightweight memory and cpu profile
 * High throughput on a single machine
 * Full query capabilities
-* BTree index structure
-* REST webservice
-* Android support
-* Java client API (both for remote and local embedded mode)
+* BTree and Inverse index structure for quick lookups
+* Full REST API for flexible remote usage
+* Quick and easy installation via Docker or for Embedded just include the Maven dependency
 
 ## Documentation
 For more information have a look at http://www.oberasoftware.com
 
-Wiki for installation and API usage: https://github.com/oberasoftware/jasdb-open/wiki
-Javadoc: http://oberasoftware.github.io/jasdb/apidocs/
+Wiki for installation and API usage: https://github.com/oberasoftware/jasdb/wiki
+Javadoc: http://www.oberasoftware.com/api/
 
-**Note: The above documentation is for the current LTS version of JasDB, the current master Branch points to version 2.0 which will break compatibility on the API (not the data format)**
-
-**Note: Currently no artifacts available for JasDB 2.0, current code requires Java 17**
-## Jasdb 2.0
-In order to run JasDB 2.0, please build a local copy for now using in the root of the repository
-```make clean install``` 
-
-
-## Quick Installation
-1. Install JasDB by unzipping the download
-2. Start the database using start.bat or start.sh
-3. Open http://localhost:7050
-
-For more details see here: https://github.com/oberasoftware/jasdb-open/wiki/Installing-and-configuring-JasDB
-
-## Running using Docker
+## Quick Installation via Docker
 We have a docker container available that allows you to very quickly get a running JasDB installation.
 
 In order to run a standard docker container:
 ```
-docker run -d -p 7050:7050 renarj/jasdb:1.1.2
+docker run -d -p 7050:7050 renarj/jasdb:2.0
 ```
 
-We however recommend running the jasdb data directory in a seperate volume, for example take the following to attach to a host volume
+We however recommend running the jasdb data directory in a separate volume, for example take the following to attach to a host volume
 ```
-docker run -v /Users/devuser/dev/docker/volumes/jasdb-data:/jasdb-data -p 7050:7050 renarj/jasdb:1.1.2
+docker run -v /Users/devuser/dev/docker/volumes/jasdb-data:/jasdb-data -p 7050:7050 renarj/jasdb:2.0
 ```
+
+Enable the Console, the Console by default is disabled, in order to enable add the following Environment Variable
+```CONSOLE_ENABLED=true```
+
+With the rest of the docker command, please consider using a separate Data volume:
+```
+docker run -d -p 7050:7050 -e CONSOLE_ENABLED=true renarj/jasdb:2.0
+```
+
+
+## Running from Command Line
+1. Install JasDB by unzipping the download from the Release page
+2. Start the database using start.bat or start.sh
+3. Open http://localhost:7050
+
+For more details see here: https://github.com/oberasoftware/jasdb/wiki/Installing-and-configuring-JasDB
+
+## Access the Console
+JasDB has a simple UI Console available to explore the stored Data and Configure access controls, simply browse to 
+```http://localhost:7050/console```
+
+In order to get access to the console you need to have enabled the Console, for Security reasons it is not enabled by default. You can enable it via an Environment variable:
+```CONSOLE_ENABLED=true```
+
+See in the above section on how to use this with Docker.
 
 ### Java with Object mapping Example
 In JasDB we have an object mapper available which allows you to do quick operations using your regular Java objects. All you have to do is add some annotations on top of your Java beans.
@@ -128,9 +138,20 @@ for(SimpleEntity entity : result) {
 }
 ```
 
+## Jasdb 1.x to 2.0 Upgrade
+As of JasDB 2.0 we no longer support Android as a platform. JasDB is now runnable either embedded
+or via a Docker container.
+
+## Further Documentation
+
 For more information:
 * WIKI: https://github.com/oberasoftware/jasdb-open/wiki/Java-Client-API
 * JavaDoc API: http://oberasoftware.github.io/jasdb/apidocs/
+
+## For Developers: Build the latest Dev Branch
+In order to run JasDB the latest Dev branch, please build a local copy for now using in the root of the repository
+```make clean install```
+
 
 ## License
 This software adheres to the MIT X11 license:

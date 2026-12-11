@@ -4,11 +4,13 @@ import com.oberasoftware.jasdb.api.storage.DataBlock;
 import com.oberasoftware.jasdb.api.caching.CacheEntry;
 import com.oberasoftware.jasdb.api.exceptions.JasDBStorageException;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
 /**
  * @author Renze de Vries
  */
 public class BlockEntry<T extends DataBlock> implements CacheEntry<T> {
-    private int openBlockCount = 0;
+    private final AtomicInteger openBlockCount = new AtomicInteger();
     private T dataBlock;
 
     public BlockEntry(T dataBlock) {
@@ -20,16 +22,16 @@ public class BlockEntry<T extends DataBlock> implements CacheEntry<T> {
     }
 
     public void incrementBlockCount() {
-        this.openBlockCount++;
+        this.openBlockCount.incrementAndGet();
     }
 
     public void decrementBlockCount() {
-        this.openBlockCount--;
+        this.openBlockCount.updateAndGet(current -> Math.max(0, current - 1));
     }
 
     @Override
     public boolean isInUse() {
-        return openBlockCount != 0;
+        return openBlockCount.get() != 0;
     }
 
     @Override
@@ -50,7 +52,7 @@ public class BlockEntry<T extends DataBlock> implements CacheEntry<T> {
     @Override
     public String toString() {
         return "BlockEntry{" +
-                "openBlockCount=" + openBlockCount +
+                "openBlockCount=" + openBlockCount.get() +
                 ", dataBlock=" + dataBlock +
                 '}';
     }

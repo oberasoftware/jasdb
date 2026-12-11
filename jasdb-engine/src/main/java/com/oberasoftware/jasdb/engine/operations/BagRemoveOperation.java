@@ -22,6 +22,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -45,8 +47,14 @@ public class BagRemoveOperation implements DataOperation {
         if(recordResult.isRecordFound()) {
             Entity removeEntity = BagOperationUtil.toEntity(recordResult.getStream());
             if(removeEntity != null) {
-                recordWriter.removeRecord(new UUIDKey(entity.getInternalId()));
-                removeFromIndex(instanceId, bag, removeEntity);
+                List<IndexKey> removedKeys = new ArrayList<>();
+                try {
+                    removeFromIndex(instanceId, bag, removeEntity, removedKeys);
+                    recordWriter.removeRecord(new UUIDKey(entity.getInternalId()));
+                } catch(JasDBStorageException e) {
+                    rollbackRemovedIndexes(removedKeys, e);
+                    throw e;
+                }
             } else {
                 throw new JasDBStorageException("Unable to remove entity with id: " + entity.getInternalId() + ", cannot be deserialed from storage");
             }
@@ -55,7 +63,7 @@ public class BagRemoveOperation implements DataOperation {
         }
     }
 
-    private void removeFromIndex(String instanceId, String bagName, Entity removeEntity) throws JasDBStorageException {
+    private void removeFromIndex(String instanceId, String bagName, Entity removeEntity, List<IndexKey> removedKeys) throws JasDBStorageException {
         Map<String, Index> indexes = indexManagerFactory.getIndexManager(instanceId).getIndexes(bagName);
         for(Map.Entry<String, Index> indexEntry : indexes.entrySet()) {
             Index index = indexEntry.getValue();
@@ -64,9 +72,24 @@ public class BagRemoveOperation implements DataOperation {
                 Set<Key> removeKeys  = BagOperationUtil.createEntityKeys(removeEntity, index);
                 for(Key removeKey : removeKeys) {
                     index.removeFromIndex(removeKey);
+                    removedKeys.add(new IndexKey(index, removeKey));
                 }
             }
         }
+    }
+
+    private void rollbackRemovedIndexes(List<IndexKey> removedKeys, JasDBStorageException originalFailure) {
+        for(int i = removedKeys.size() - 1; i >= 0; i--) {
+            IndexKey removed = removedKeys.get(i);
+            try {
+                removed.index().insertIntoIndex(removed.key());
+            } catch(JasDBStorageException rollbackFailure) {
+                originalFailure.addSuppressed(rollbackFailure);
+            }
+        }
+    }
+
+    private record IndexKey(Index index, Key key) {
     }
 
     public void setRecordWriterFactoryLoader(RecordWriterFactoryLoader recordWriterFactoryLoader) {

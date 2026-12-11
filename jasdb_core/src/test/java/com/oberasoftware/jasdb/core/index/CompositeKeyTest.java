@@ -12,6 +12,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
@@ -60,6 +62,28 @@ public class CompositeKeyTest {
                 assertEquals(new LongKey(records - 1), compositeKey.getKey(nameMapper, "record"));
             }
         }
+    }
+
+    @Test
+    public void equalLookupKeysHaveEqualHashesWhenPayloadDiffers() {
+        KeyNameMapper nameMapper = new KeyNameMapperImpl();
+        nameMapper.addMappedField("lookup");
+        nameMapper.setValueMarker(1);
+        nameMapper.addMappedField("payload");
+
+        CompositeKey first = (CompositeKey) new CompositeKey()
+                .addKey(nameMapper, "lookup", new LongKey(42))
+                .addKey(nameMapper, "payload", new LongKey(1));
+        CompositeKey second = (CompositeKey) new CompositeKey()
+                .addKey(nameMapper, "lookup", new LongKey(42))
+                .addKey(nameMapper, "payload", new LongKey(2));
+
+        assertEquals(first, second);
+        assertEquals(first.hashCode(), second.hashCode());
+        Set<Key> keys = new HashSet<>();
+        keys.add(first);
+        keys.add(second);
+        assertEquals(1, keys.size());
     }
 
     private KeyNameMapper createNameMapper() {

@@ -149,16 +149,18 @@ public class DataBlockImpl implements DataBlock {
 
             long dataLength = convertLong(valueBytes);
 
-            return loadBlockStream(nextBlock, remaining + DataBlockHeader.HEADER_SIZE, dataLength);
+            return loadBlockStream(nextBlock, remaining + DataBlockHeader.HEADER_SIZE, dataLength, true);
         } else {
             final long dataLength = mappedByteBuffer.getLong(offSetWithHeader);
 
-            return loadBlockStream(this, offSetWithHeader + STREAM_HEADER_SPACE, dataLength);
+            return loadBlockStream(this, offSetWithHeader + STREAM_HEADER_SPACE, dataLength, false);
         }
     }
 
-    private DataBlockResult<ClonableDataStream> loadBlockStream(DataBlockImpl initialBlock, int offset, long dataLength) throws JasDBStorageException {
-        BlockDataInputStream inputStream = new BlockDataInputStream(initialBlock, offset, dataLength, dataBlockFactory);
+    private DataBlockResult<ClonableDataStream> loadBlockStream(DataBlockImpl initialBlock, int offset, long dataLength,
+                                                                boolean streamOwnsInitialBlock) throws JasDBStorageException {
+        BlockDataInputStream inputStream = new BlockDataInputStream(initialBlock, offset, dataLength, dataBlockFactory,
+                streamOwnsInitialBlock);
         if(((offset + dataLength) - DataBlockHeader.HEADER_SIZE) > capacity()) {
             //data will cross block boundry
             long nextDataStream = initialBlock.getHeader().getNextStream();

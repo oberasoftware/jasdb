@@ -79,19 +79,37 @@ public class RecordWriterFactoryLoader {
 
     public void remove(String instanceId, String bagName) throws JasDBStorageException {
         File writerPath = getWriterPath(instanceId, bagName);
-        RecordWriter recordWriter = recordWriters.get(writerPath.toString());
-        recordWriter.closeWriter();
+        RecordWriter recordWriter = recordWriters.remove(writerPath.toString());
+        if(recordWriter != null) {
+            recordWriter.closeWriter();
+        }
 
         File indexLocation = new File(removeExtension(writerPath.toString()) + ".idx");
+        File mutationLogLocation = new File(writerPath.toString() + ".wal");
+        File coordinatorLogLocation = getMutationCoordinatorPath(instanceId, bagName);
         deleteSafely(indexLocation);
         deleteSafely(writerPath);
+        deleteSafely(mutationLogLocation);
+        deleteSafely(coordinatorLogLocation);
+        deleteSafely(new File(coordinatorLogLocation + ".state"));
+        deleteSafely(new File(coordinatorLogLocation + ".state.tmp"));
+    }
 
-        recordWriters.remove(writerPath.toString());
+    public void close(String instanceId, String bagName) throws JasDBStorageException {
+        File writerPath = getWriterPath(instanceId, bagName);
+        RecordWriter<UUIDKey> recordWriter = recordWriters.remove(writerPath.toString());
+        if(recordWriter != null) {
+            recordWriter.closeWriter();
+        }
     }
 
     private File getWriterPath(String instanceId, String bagName) throws JasDBStorageException {
         String instancePath = metadataStore.getInstance(instanceId).getPath();
         return new File(instancePath, bagName + BAG_EXTENSION);
+    }
+
+    File getMutationCoordinatorPath(String instanceId, String bagName) throws JasDBStorageException {
+        return new File(getWriterPath(instanceId, bagName) + ".engine.wal");
     }
 
     private synchronized RecordWriter<UUIDKey> loadExistingWriter(File file) throws JasDBStorageException {

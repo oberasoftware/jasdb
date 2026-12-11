@@ -11,10 +11,12 @@ import com.oberasoftware.jasdb.api.engine.MetadataStore;
 import com.oberasoftware.jasdb.api.engine.ConfigurationLoader;
 import com.oberasoftware.jasdb.api.exceptions.JasDBStorageException;
 import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.DependsOn;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -24,6 +26,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 @Component
+@DependsOn({"indexManagerFactoryImpl", "recordWriterFactoryLoader"})
 public class LocalStorageServiceFactoryImpl implements StorageServiceFactory {
     private static final Logger LOG = LoggerFactory.getLogger(LocalStorageServiceFactoryImpl.class);
 
@@ -98,7 +101,15 @@ public class LocalStorageServiceFactoryImpl implements StorageServiceFactory {
 
                     Instance instance = metadataStore.getInstance(instanceId);
                     StorageService serviceInstance = createStorageServiceInstance(instance, bagName);
-                    serviceInstance.openService(configurationLoader.getConfiguration());
+                    try {
+                        serviceInstance.openService(configurationLoader.getConfiguration());
+                    } catch(JasDBStorageException e) {
+                        closeAfterFailedOpen(serviceInstance, e);
+                        throw e;
+                    } catch(RuntimeException e) {
+                        closeAfterFailedOpen(serviceInstance, e);
+                        throw e;
+                    }
 
                     storageServices.put(key, serviceInstance); //wrappedInstance);
                     return serviceInstance;
@@ -108,6 +119,14 @@ public class LocalStorageServiceFactoryImpl implements StorageServiceFactory {
             } else {
                 throw new JasDBStorageException("Unable to create bag storage service, instance: " + instanceId + " does not exist");
             }
+        }
+    }
+
+    private void closeAfterFailedOpen(StorageService service, Throwable openFailure) {
+        try {
+            service.closeService();
+        } catch(JasDBStorageException | RuntimeException closeFailure) {
+            openFailure.addSuppressed(closeFailure);
         }
     }
 	
@@ -137,16 +156,50 @@ public class LocalStorageServiceFactoryImpl implements StorageServiceFactory {
     }
 
     @Override
-	public void shutdownServiceFactory() throws JasDBStorageException {
+    @PreDestroy
+	public synchronized void shutdownServiceFactory() throws JasDBStorageException {
+        JasDBStorageException failure = null;
         if(storageFlushThread != null) {
-            storageFlushThread.stop();
+            try {
+                storageFlushThread.stop();
+            } catch(JasDBStorageException | RuntimeException e) {
+                failure = appendShutdownFailure(failure,
+                        asStorageException("Unable to stop storage flush thread", e));
+            } finally {
+                storageFlushThread = null;
+            }
         }
 
-		for(StorageService service : storageServices.values()) {
-			service.closeService();
+		for(StorageService service : new ArrayList<>(storageServices.values())) {
+            try {
+			    service.closeService();
+            } catch(JasDBStorageException | RuntimeException e) {
+                failure = appendShutdownFailure(failure,
+                        asStorageException("Unable to close storage service", e));
+            }
 		}
 		storageServices.clear();
+
+        if(failure != null) {
+            throw failure;
+        }
 	}
+
+    private JasDBStorageException asStorageException(String message, Exception failure) {
+        if(failure instanceof JasDBStorageException storageException) {
+            return storageException;
+        }
+        return new JasDBStorageException(message, failure);
+    }
+
+    private JasDBStorageException appendShutdownFailure(JasDBStorageException current,
+                                                         JasDBStorageException next) {
+        if(current == null) {
+            return next;
+        }
+        current.addSuppressed(next);
+        return current;
+    }
 
 	private List<String> getBags(String instanceId) throws JasDBStorageException {
         return metadataStore.getBags(instanceId).stream()

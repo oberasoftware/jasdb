@@ -90,7 +90,13 @@ public class CompositeKey extends AbstractKey {
 
     @Override
     public int hashCode() {
-        return getKeys() != null ? Arrays.hashCode(getKeys()) : 0;
+        Key[] keys = getKeys();
+        if(keys == null) {
+            return 0;
+        }
+
+        int comparableLength = Math.min(valueMarker, keys.length);
+        return Arrays.hashCode(Arrays.copyOf(keys, comparableLength));
     }
 
     @Override

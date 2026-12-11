@@ -9,6 +9,8 @@ package com.oberasoftware.jasdb.core.context;
 
 import com.oberasoftware.jasdb.api.security.UserSession;
 
+import java.util.UUID;
+
 /**
  * User: renarj
  * Date: 1/22/12
@@ -18,6 +20,7 @@ public class RequestContext {
     private UserSession userSession;
     private boolean clientRequest;
     private boolean secure;
+    private UUID operationId;
 
     public RequestContext(boolean clientRequest, boolean secure) {
         this.clientRequest = clientRequest;
@@ -38,5 +41,17 @@ public class RequestContext {
 
     public boolean isClientRequest() {
         return clientRequest;
+    }
+
+    /**
+     * Optional stable identifier for a mutation retry. Reusing it with the
+     * same mutation is idempotent; reusing it with different contents fails.
+     */
+    public UUID getOperationId() {
+        return operationId;
+    }
+
+    public void setOperationId(UUID operationId) {
+        this.operationId = operationId;
     }
 }

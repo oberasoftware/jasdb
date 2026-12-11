@@ -8,7 +8,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.3.1</version>
+        <version>4.1.1</version>
     </parent>
 
 	<version>2.0-SNAPSHOT</version>
@@ -20,15 +20,19 @@
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!--<jersey.version>1.13</jersey.version>-->
         <!--<jetty.version>9.1.2.v20140210</jetty.version>-->
-        <guava.version>33.0.0-jre</guava.version>
-        <java.version>21</java.version>
+        <guava.version>33.7.1-jre</guava.version>
+        <java.version>25</java.version>
 
-        <compiler.plugin.version>3.11.0</compiler.plugin.version>
-        <javadoc.plugin.version>3.5.0</javadoc.plugin.version>
-        <source.plugin.version>3.2.1</source.plugin.version>
-        <nexus-staging.plugin.version>1.6.13</nexus-staging.plugin.version>
-        <jar.plugin.version>3.3.0</jar.plugin.version>
-        <maven.surefire.version>3.0.0</maven.surefire.version>
+        <compiler.plugin.version>3.16.0</compiler.plugin.version>
+        <javadoc.plugin.version>3.12.0</javadoc.plugin.version>
+        <source.plugin.version>3.4.0</source.plugin.version>
+        <nexus-staging.plugin.version>1.7.0</nexus-staging.plugin.version>
+        <jar.plugin.version>3.5.1</jar.plugin.version>
+        <maven.surefire.version>3.6.0</maven.surefire.version>
+        <checkstyle.plugin.version>3.6.0</checkstyle.plugin.version>
+        <mockito.version>5.23.0</mockito.version>
+
+        <mockito.javaagent.argLine>-javaagent:${settings.localRepository}/org/mockito/mockito-core/${mockito.version}/mockito-core-${mockito.version}.jar</mockito.javaagent.argLine>
 	</properties>
 
     <repositories>
@@ -73,12 +77,12 @@
             <dependency>
                 <groupId>org.aspectj</groupId>
                 <artifactId>aspectjrt</artifactId>
-                <version>1.9.9.1</version>
+                <version>1.9.25</version>
             </dependency>
             <dependency>
                 <groupId>org.aspectj</groupId>
                 <artifactId>aspectjweaver</artifactId>
-                <version>1.9.9.1</version>
+                <version>1.9.25</version>
             </dependency>
             <!-- Test related libraries -->
 			<dependency>
@@ -90,7 +94,7 @@
             <dependency>
                 <groupId>org.hamcrest</groupId>
                 <artifactId>hamcrest-library</artifactId>
-                <version>2.2</version>
+                <version>3.0</version>
                 <scope>test</scope>
             </dependency>
 
@@ -182,17 +186,17 @@
             <dependency>
                 <groupId>io.atomix.copycat</groupId>
                 <artifactId>copycat-server</artifactId>
-                <version>1.1.4</version>
+                <version>1.2.8</version>
             </dependency>
             <dependency>
                 <groupId>io.atomix.copycat</groupId>
                 <artifactId>copycat-client</artifactId>
-                <version>1.1.4</version>
+                <version>1.2.8</version>
             </dependency>
             <dependency>
                 <groupId>io.atomix.catalyst</groupId>
                 <artifactId>catalyst-netty</artifactId>
-                <version>1.1.1</version>
+                <version>1.2.1</version>
             </dependency>
 		</dependencies>
 	</dependencyManagement>
@@ -200,7 +204,11 @@
 	<dependencies>
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-web</artifactId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-jackson2</artifactId>
         </dependency>
 		<dependency>
 			<groupId>junit</groupId>
@@ -210,13 +218,13 @@
         <dependency>
             <groupId>org.mockito</groupId>
             <artifactId>mockito-core</artifactId>
-            <version>4.5.1</version>
+            <version>${mockito.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>net.bytebuddy</groupId>
             <artifactId>byte-buddy</artifactId>
-            <version>1.12.10</version>
+            <version>1.18.14</version>
             <scope>test</scope>
         </dependency>
 	</dependencies>
@@ -263,6 +271,7 @@
             <plugin>
                 <groupId>org.sonatype.plugins</groupId>
                 <artifactId>nexus-staging-maven-plugin</artifactId>
+                <version>${nexus-staging.plugin.version}</version>
                 <extensions>true</extensions>
                 <configuration>
                     <serverId>ossrh</serverId>
@@ -289,6 +298,9 @@
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
                     <version>${maven.surefire.version}</version>
+                    <configuration>
+                        <argLine>${mockito.javaagent.argLine}</argLine>
+                    </configuration>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
@@ -348,7 +360,7 @@
                     <plugin>
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-checkstyle-plugin</artifactId>
-                        <version>2.14</version>
+                        <version>${checkstyle.plugin.version}</version>
                         <dependencies>
                             <dependency>
                                 <groupId>com.oberasoftware</groupId>

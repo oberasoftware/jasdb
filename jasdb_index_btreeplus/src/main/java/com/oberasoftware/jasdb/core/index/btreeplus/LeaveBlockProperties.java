@@ -51,6 +51,7 @@ public class LeaveBlockProperties {
 
     public void setNextBlock(long nextBlock) {
         this.nextBlock = nextBlock;
+        this.modified = true;
     }
 
     public long getPreviousBlock() {
@@ -59,6 +60,7 @@ public class LeaveBlockProperties {
 
     public void setPreviousBlock(long previousBlock) {
         this.previousBlock = previousBlock;
+        this.modified = true;
     }
 
     public boolean isModified() {

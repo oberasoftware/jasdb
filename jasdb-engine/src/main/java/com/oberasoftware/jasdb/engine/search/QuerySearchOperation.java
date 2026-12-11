@@ -50,12 +50,14 @@ public class QuerySearchOperation {
 	
 	public QueryResult search(BlockOperation blockOperation, SearchLimit limit, List<SortParameter> params) throws JasDBStorageException {
 		StatRecord record = StatisticsMonitor.createRecord("bag:search:blockHierarchy");
-		IndexSearchResultIteratorCollection results = doBlockHierarchy(blockOperation, limit);
+		IndexSearchResultIteratorCollection results = doBlockHierarchy(blockOperation, Index.NO_SEARCH_LIMIT);
 		record.stop();
 
         results = results != null ? results : new IndexSearchResultIteratorImpl(new ArrayList<>(0), new KeyNameMapperImpl());
 
-		if(params != null && !params.isEmpty()) {
+        results = DistinctCollectionUtil.distinct(results);
+
+        if(params != null && !params.isEmpty()) {
 			record = StatisticsMonitor.createRecord("bag:search:sort");
 			results = doSort(results, params);
 			record.stop();
@@ -65,9 +67,8 @@ public class QuerySearchOperation {
             List<Key> k = results.subset(limit.getBegin(), limit.getMax());
             results = new IndexSearchResultIteratorImpl(k, results.getKeyNameMapper());
         }
-        results = DistinctCollectionUtil.distinct(results);
-
-        return new QueryResultIteratorImpl(results, limit, this.recordWriter);
+        SearchLimit resultLimit = limit.getMax() > 0 ? new SearchLimit(limit.getMax()) : Index.NO_SEARCH_LIMIT;
+        return new QueryResultIteratorImpl(results, resultLimit, this.recordWriter);
 	}
 	
 	private IndexSearchResultIteratorCollection doSort(IndexSearchResultIteratorCollection results, List<SortParameter> params) throws JasDBStorageException {

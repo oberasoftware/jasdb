@@ -20,6 +20,10 @@ public class MockLocalStorageFactory implements StorageServiceFactory {
     @Qualifier("mockStorageService")
     private StorageService storageService;
 
+    public static StorageService createStorageServiceMock() {
+        return org.mockito.Mockito.mock(StorageService.class);
+    }
+
     @Override
     public StorageService getStorageService(String instanceId, String bagName) throws JasDBStorageException {
         return storageService;

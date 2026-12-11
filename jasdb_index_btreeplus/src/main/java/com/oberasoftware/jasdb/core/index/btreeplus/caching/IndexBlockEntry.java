@@ -31,7 +31,7 @@ public class IndexBlockEntry implements CacheEntry<IndexBlock> {
     }
 
     public void releaseToken() {
-        token.decrementAndGet();
+        token.updateAndGet(current -> Math.max(0, current - 1));
     }
 
     @Override
@@ -51,7 +51,7 @@ public class IndexBlockEntry implements CacheEntry<IndexBlock> {
 
     @Override
 	public boolean equals(Object object) {
-        return object instanceof IndexBlock && object.hashCode() == hashCode();
+		return object instanceof IndexBlockEntry && ((IndexBlockEntry) object).blockPointer == blockPointer;
 	}
 
 	@Override

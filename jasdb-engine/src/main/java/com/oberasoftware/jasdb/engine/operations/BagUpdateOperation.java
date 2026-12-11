@@ -24,7 +24,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -54,14 +56,25 @@ public class BagUpdateOperation implements DataOperation {
             //let's update the actual record, so we can get the new record pointer and set this on the entity
             log.debug("Updating record: {}", entity.getInternalId());
             recordWriter.updateRecord(documentKey, BagOperationUtil.toStream(entity));
-
-            doIndexModifications(instanceId, bag, oldEntity, entity);
+            List<IndexChange> appliedChanges = new ArrayList<>();
+            try {
+                doIndexModifications(instanceId, bag, oldEntity, entity, appliedChanges);
+            } catch(JasDBStorageException e) {
+                rollbackIndexChanges(appliedChanges, e);
+                try {
+                    recordWriter.updateRecord(documentKey, BagOperationUtil.toStream(oldEntity));
+                } catch(JasDBStorageException rollbackFailure) {
+                    e.addSuppressed(rollbackFailure);
+                }
+                throw e;
+            }
         } else {
             throw new JasDBStorageException("Unable to update entity: " + entity.getInternalId() + " record does not exist");
         }
     }
 
-    private void doIndexModifications(String instanceId, String bagName, Entity oldEntity, Entity entity) throws JasDBStorageException {
+    private void doIndexModifications(String instanceId, String bagName, Entity oldEntity, Entity entity,
+                                      List<IndexChange> appliedChanges) throws JasDBStorageException {
         log.debug("Starting index update for entity: {}", entity.getInternalId());
         //let's start updating the indexes
         Map<String, Index> indexes = indexManagerFactory.getIndexManager(instanceId).getIndexes(bagName);
@@ -83,25 +96,54 @@ public class BagUpdateOperation implements DataOperation {
                     } else {
                         //not present in index, let's add
                         index.insertIntoIndex(key);
+                        appliedChanges.add(new IndexChange(index, key, ChangeType.INSERTED));
                     }
                 }
                 
                 for(Key removedKey : removedKeys) {
                     //we need to remove from index
                     index.removeFromIndex(removedKey);
+                    appliedChanges.add(new IndexChange(index, removedKey, ChangeType.REMOVED));
                 }
             } else if(dataPresentNewEntity) {
                 //data was not present yet, so we just do an insert
-                BagOperationUtil.doIndexInsert(keys, index);
+                for(Key key : keys) {
+                    index.insertIntoIndex(key);
+                    appliedChanges.add(new IndexChange(index, key, ChangeType.INSERTED));
+                }
             } else {
                 //data was removed, need to remove from index
                 Set<Key> removeKeys = BagOperationUtil.createEntityKeys(oldEntity, index);
                 for(Key key : removeKeys) {
                     index.removeFromIndex(key);
+                    appliedChanges.add(new IndexChange(index, key, ChangeType.REMOVED));
                 }
             }
         }
         
+    }
+
+    private void rollbackIndexChanges(List<IndexChange> appliedChanges, JasDBStorageException originalFailure) {
+        for(int i = appliedChanges.size() - 1; i >= 0; i--) {
+            IndexChange change = appliedChanges.get(i);
+            try {
+                if(change.type() == ChangeType.INSERTED) {
+                    change.index().removeFromIndex(change.key());
+                } else {
+                    change.index().insertIntoIndex(change.key());
+                }
+            } catch(JasDBStorageException rollbackFailure) {
+                originalFailure.addSuppressed(rollbackFailure);
+            }
+        }
+    }
+
+    private enum ChangeType {
+        INSERTED,
+        REMOVED
+    }
+
+    private record IndexChange(Index index, Key key, ChangeType type) {
     }
 
     public void setRecordWriterFactoryLoader(RecordWriterFactoryLoader recordWriterFactoryLoader) {

@@ -25,6 +25,7 @@ import java.util.UUID;
 import static org.hamcrest.CoreMatchers.hasItems;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThat;
+import static org.junit.Assert.assertTrue;
 
 /**
  * @author Renze de Vries
@@ -59,6 +60,22 @@ public class CompositeKeyFactoryTest {
         expectedCompositeKey2.addKey(nameMapper, "__ID", new UUIDKey(randomId));
 
         assertThat(keys, hasItems(expectedCompositeKey1, expectedCompositeKey2));
+    }
+
+    @Test
+    public void supportsCompositeKeyWhenEveryComponentIsSupported() {
+        KeyNameMapper nameMapper = new KeyNameMapperImpl();
+        nameMapper.addMappedField("city");
+        nameMapper.addMappedField("__ID");
+        nameMapper.setValueMarker(2);
+        MultiKeyloader loader = new MultiKeyLoaderImpl(nameMapper,
+                new KeyFactory[]{new StringKeyFactory("city", "1000"), new UUIDKeyFactory("__ID")});
+        CompositeKeyFactory factory = new CompositeKeyFactory(loader);
+        Key key = new CompositeKey()
+                .addKey(nameMapper, "city", new StringKey("Amsterdam"))
+                .addKey(nameMapper, "__ID", new UUIDKey(UUID.randomUUID()));
+
+        assertTrue(factory.supportsKey(key));
     }
 
     private class MockedIndexableItem implements IndexableItem {

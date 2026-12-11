@@ -1,22 +1,19 @@
 package com.oberasoftware.jasdb.core.index.btreeplus;
 
 import com.oberasoftware.jasdb.api.exceptions.JasDBStorageException;
+import com.oberasoftware.jasdb.api.exceptions.RuntimeJasDBException;
 import com.oberasoftware.jasdb.api.index.IndexIterator;
 import com.oberasoftware.jasdb.core.index.btreeplus.locking.LockIntentType;
 import com.oberasoftware.jasdb.core.index.btreeplus.locking.LockManager;
 import com.oberasoftware.jasdb.api.index.keys.Key;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.util.Iterator;
 import java.util.List;
+import java.util.NoSuchElementException;
 
 /**
  * @author Renze de Vries
  */
 public class FullIndexIterator implements IndexIterator {
-    private static final Logger LOG = LoggerFactory.getLogger(FullIndexIterator.class);
-
     private RootBlock rootBlock;
     private BlockPersister persister;
     private LockManager lockManager;
@@ -56,11 +53,9 @@ public class FullIndexIterator implements IndexIterator {
 
             return blockKeys != null && blockIndex < blockKeys.size();
         } catch(JasDBStorageException e) {
-            LOG.error("Unable to load next block", e);
+            close();
+            throw new RuntimeJasDBException("Unable to traverse index", e);
         }
-
-        close();
-        return false;
     }
 
     private void ensureBlockLoaded() throws JasDBStorageException {
@@ -106,7 +101,7 @@ public class FullIndexIterator implements IndexIterator {
 
             return loadedKey;
         } else {
-            return null;
+            throw new NoSuchElementException("No more index keys are available");
         }
     }
 

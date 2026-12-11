@@ -114,6 +114,19 @@ public interface StorageService {
      * @throws JasDBStorageException If unable to return the amount of used disk space
      */
 	long getDiskSize() throws JasDBStorageException;
+
+    /**
+     * Returns the durable per-document mutation revision, or zero when the
+     * document has never been mutated through this storage service.
+     */
+    default long getRevision(String internalId) throws JasDBStorageException {
+        return 0;
+    }
+
+    /** Returns whether this bag can safely accept operations. */
+    default boolean isHealthy() {
+        return true;
+    }
 	
 	/**
 	 * Retrieve a specific entity from storage by the given unique document id

@@ -65,14 +65,18 @@ public class BuilderTransformer {
             }
         }
 
-        if(rangeConditions.size() > 1) {
-            block.addCondition(field, mergeRangeConditions(rangeConditions));
+        if(rangeConditions.size() > 1 && block instanceof AndBlock) {
+            block.addCondition(field, intersectRangeConditions(rangeConditions));
+        } else if(rangeConditions.size() > 1) {
+            for(RangeCondition rangeCondition : rangeConditions) {
+                block.addCondition(field, rangeCondition);
+            }
         } else if(!rangeConditions.isEmpty()){
             block.addCondition(field, rangeConditions.get(0));
         }
     }
 
-    private static RangeCondition mergeRangeConditions(List<RangeCondition> rangeConditions) {
+    private static RangeCondition intersectRangeConditions(List<RangeCondition> rangeConditions) {
         Key lowestKey = null;
         boolean startInclusive = false;
         boolean endInclusive = false;
@@ -83,14 +87,18 @@ public class BuilderTransformer {
             Key rangeStartKey = rangeCondition.getStart();
             Key rangeEndKey = rangeCondition.getEnd();
 
-            if(rangeStartKey != null && (lowestKey == null || rangeStartKey.compareTo(lowestKey) < 0)) {
+            if(rangeStartKey != null && (lowestKey == null || rangeStartKey.compareTo(lowestKey) > 0)) {
                 lowestKey = rangeStartKey;
                 startInclusive = rangeCondition.isStartIncluded();
+            } else if(rangeStartKey != null && rangeStartKey.compareTo(lowestKey) == 0) {
+                startInclusive = startInclusive && rangeCondition.isStartIncluded();
             }
 
-            if(rangeEndKey != null && (highestKey == null || rangeEndKey.compareTo(highestKey) > 0)) {
+            if(rangeEndKey != null && (highestKey == null || rangeEndKey.compareTo(highestKey) < 0)) {
                 highestKey = rangeEndKey;
                 endInclusive = rangeCondition.isEndIncluded();
+            } else if(rangeEndKey != null && rangeEndKey.compareTo(highestKey) == 0) {
+                endInclusive = endInclusive && rangeCondition.isEndIncluded();
             }
         }
 

@@ -14,9 +14,7 @@
 
     <bean id="storageServiceFactory" class="com.oberasoftware.jasdb.acl.MockLocalStorageFactory"/>
 
-    <bean id="mockStorageService" class="org.mockito.Mockito" factory-method="mock">
-        <constructor-arg value="com.oberasoftware.jasdb.engine.StorageService" />
-    </bean>
+    <bean id="mockStorageService" class="com.oberasoftware.jasdb.acl.MockLocalStorageFactory" factory-method="createStorageServiceMock"/>
 
     <bean id="securityAspect" class="com.oberasoftware.jasdb.acl.AuthorizationServiceWrapper"/>
 </beans>

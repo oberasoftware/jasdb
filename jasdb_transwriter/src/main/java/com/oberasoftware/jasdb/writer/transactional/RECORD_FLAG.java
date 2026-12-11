@@ -7,6 +7,8 @@
  */
 package com.oberasoftware.jasdb.writer.transactional;
 
+import com.oberasoftware.jasdb.api.exceptions.DatastoreException;
+
 public enum RECORD_FLAG {
 	ACTIVE(0),
 	DELETED(1),
@@ -23,13 +25,13 @@ public enum RECORD_FLAG {
 		return this.flag;
 	}
 	
-	static RECORD_FLAG getRecordFlag(int flag) {
+	static RECORD_FLAG getRecordFlag(int flag) throws DatastoreException {
 		for(RECORD_FLAG recordFlag : values()) {
 			if(recordFlag.getFlag() == flag) {
 				return recordFlag;
 			}
 		}
 		
-		return ACTIVE;
+		throw new DatastoreException("Unknown record flag: " + flag);
 	}
 }

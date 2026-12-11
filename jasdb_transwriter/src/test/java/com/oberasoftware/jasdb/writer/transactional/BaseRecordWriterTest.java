@@ -48,8 +48,14 @@ public abstract class BaseRecordWriterTest extends BaseTest {
     private void clean() {
         assertDelete(new File(tmpDir, "bigstore.pjs"));
         assertDelete(new File(tmpDir, "bigstore.idx"));
+        assertDelete(new File(tmpDir, "bigstore.idx.rebuild"));
+        assertDelete(new File(tmpDir, "bigstore.idx.backup"));
+        assertDelete(new File(tmpDir, "bigstore.pjs.wal"));
         assertDelete(new File(tmpDir, "teststore.pjs"));
         assertDelete(new File(tmpDir, "teststore.idx"));
+        assertDelete(new File(tmpDir, "teststore.idx.rebuild"));
+        assertDelete(new File(tmpDir, "teststore.idx.backup"));
+        assertDelete(new File(tmpDir, "teststore.pjs.wal"));
     }
 
     @Test(expected = RecordStoreInUseException.class)

@@ -1,6 +1,7 @@
 package com.oberasoftware.jasdb.engine.indexing;
 
 import com.oberasoftware.jasdb.api.exceptions.JasDBStorageException;
+import com.oberasoftware.jasdb.api.exceptions.RuntimeJasDBException;
 import com.oberasoftware.jasdb.api.storage.RecordIterator;
 import com.oberasoftware.jasdb.api.index.Index;
 import com.oberasoftware.jasdb.api.index.IndexScanReport;
@@ -51,6 +52,7 @@ public class IndexScanAndRecovery implements Runnable {
             }
         } catch(JasDBStorageException e) {
             LOG.error("Unable to rebuild the index", e);
+            throw new RuntimeJasDBException("Unable to rebuild index", e);
         }
     }
 

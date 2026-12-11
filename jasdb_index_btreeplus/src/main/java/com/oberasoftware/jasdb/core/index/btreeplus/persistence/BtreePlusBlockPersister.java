@@ -43,16 +43,22 @@ public class BtreePlusBlockPersister implements BlockPersister {
     private Lock lock = new ReentrantLock();
 
     private CacheRegion<Long, IndexBlockEntry> memoryRegion;
+    private final String cacheRegionName;
 
     public BtreePlusBlockPersister(DataBlockFactory dataBlockFactory, int pageSize, KeyInfo keyInfo) {
+        this(dataBlockFactory, pageSize, keyInfo, keyInfo.getKeyName());
+    }
+
+    public BtreePlusBlockPersister(DataBlockFactory dataBlockFactory, int pageSize, KeyInfo keyInfo, String cacheRegionName) {
         this.dataBlockFactory = dataBlockFactory;
         this.lockManager = new LockManager(this);
         this.pageSize = pageSize;
         this.keyInfo = keyInfo;
+        this.cacheRegionName = cacheRegionName;
         this.minBlockSize = (int)Math.floor((double)pageSize / 2);
 
         initializeBlockFactories();
-        memoryRegion = new LRURegion<>(keyInfo.getKeyName());
+        memoryRegion = new LRURegion<>(cacheRegionName);
         GlobalCachingMemoryManager.getGlobalInstance().registerRegion(memoryRegion);
     }
 
@@ -112,13 +118,16 @@ public class BtreePlusBlockPersister implements BlockPersister {
                 IndexBlock block = blockFactories.get(type).loadBlock(dataBlock);
 
                 //it could happen the block was loaded concurrently, the cache putEntry will return the correct block entry
-                blockEntry = new IndexBlockEntry(this, block);
-                blockEntry = memoryRegion.putEntry(position, blockEntry);
+                IndexBlockEntry candidateEntry = new IndexBlockEntry(this, block);
+                blockEntry = memoryRegion.putEntry(position, candidateEntry);
+                if(blockEntry != candidateEntry) {
+                    dataBlockFactory.releaseBlock(position);
+                }
 
                 blockEntry.requestToken();
                 lockManager.registerBlockUsage(blockEntry.getValue());
 
-                return block;
+                return blockEntry.getValue();
             }
         } finally {
             loadBlockRecord.stop();
@@ -154,12 +163,15 @@ public class BtreePlusBlockPersister implements BlockPersister {
     public void close() throws JasDBStorageException {
         flush();
         memoryRegion.clear();
-        GlobalCachingMemoryManager.getGlobalInstance().unregisterRegion(keyInfo.getKeyName());
+        GlobalCachingMemoryManager.getGlobalInstance().unregisterRegion(cacheRegionName);
     }
 
     @Override
     public void releaseBlock(IndexBlock block) {
-        memoryRegion.getEntry(block.getPosition()).releaseToken();
+        IndexBlockEntry entry = memoryRegion.getEntry(block.getPosition());
+        if(entry != null) {
+            entry.releaseToken();
+        }
     }
 
 

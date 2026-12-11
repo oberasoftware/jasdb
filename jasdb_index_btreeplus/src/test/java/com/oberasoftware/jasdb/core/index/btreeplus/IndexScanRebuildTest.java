@@ -18,10 +18,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
+import java.io.RandomAccessFile;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 
 /**
  * @author Renze de Vries
@@ -124,6 +129,137 @@ public class IndexScanRebuildTest extends IndexBaseTest {
             assertIndexKeysPresent(insertedKeys, index);
         } finally {
             index.close();
+        }
+    }
+
+    @Test
+    public void failedGenerationRebuildLeavesPreviousIndexQueryable() throws JasDBStorageException {
+        String testField = "field1";
+        KeyInfo keyInfo = new KeyInfoImpl(new SimpleIndexField(testField, new LongKeyType()),
+                new SimpleIndexField("RECORD_POINTER", new LongKeyType()));
+        BTreeIndex index = new BTreeIndex(new File(tmpDir, "indexbag_field1.idx"), keyInfo);
+        try {
+            index.insertIntoIndex(new LongKey(1).addKey(keyInfo.getKeyNameMapper(), "RECORD_POINTER", new LongKey(1001)));
+            List<IndexableItem> invalidGeneration = List.of(
+                    new MockIndexableItem(testField, 2, 1002),
+                    new MockIndexableItem(testField, 2, 1003));
+
+            assertThrows(JasDBStorageException.class, () -> index.rebuildIndex(invalidGeneration.iterator()));
+
+            assertFalse(index.searchIndex(new com.oberasoftware.jasdb.core.index.query.EqualsCondition(new LongKey(1)),
+                    com.oberasoftware.jasdb.api.index.Index.NO_SEARCH_LIMIT).isEmpty());
+            assertEquals(IndexState.OK, index.getState());
+        } finally {
+            index.close();
+        }
+    }
+
+    @Test
+    public void rebuildPublishesFirstGenerationWhenNoLiveIndexExists() throws JasDBStorageException {
+        String testField = "field1";
+        KeyInfo keyInfo = new KeyInfoImpl(new SimpleIndexField(testField, new LongKeyType()),
+                new SimpleIndexField("RECORD_POINTER", new LongKeyType()));
+        File indexFile = new File(tmpDir, "indexbag_field1.idx");
+        BTreeIndex index = new BTreeIndex(indexFile, keyInfo);
+        try {
+            index.rebuildIndex(List.<IndexableItem>of(new MockIndexableItem(testField, 7, 1007)).iterator());
+
+            assertFalse(index.searchIndex(new com.oberasoftware.jasdb.core.index.query.EqualsCondition(new LongKey(7)),
+                    com.oberasoftware.jasdb.api.index.Index.NO_SEARCH_LIMIT).isEmpty());
+            assertEquals(IndexState.OK, index.getState());
+        } finally {
+            index.close();
+        }
+    }
+
+    @Test
+    public void corruptedVersionFiveHeaderIsRejected() throws Exception {
+        File indexFile = new File(tmpDir, "indexbag_field1.idx");
+        KeyInfo keyInfo = new KeyInfoImpl(new SimpleIndexField("field1", new LongKeyType()),
+                new SimpleIndexField("RECORD_POINTER", new LongKeyType()));
+        BTreeIndex index = new BTreeIndex(indexFile, keyInfo);
+        index.insertIntoIndex(new LongKey(1).addKey(keyInfo.getKeyNameMapper(), "RECORD_POINTER", new LongKey(1001)));
+        index.close();
+
+        try(RandomAccessFile file = new RandomAccessFile(indexFile, "rw")) {
+            long checksumPosition = 28L + 20L;
+            file.seek(checksumPosition);
+            int checksum = file.readInt();
+            file.seek(checksumPosition);
+            file.writeInt(checksum ^ 0x01010101);
+        }
+
+        BTreeIndex corrupted = new BTreeIndex(indexFile, keyInfo);
+        assertThrows(JasDBStorageException.class, corrupted::openIndex);
+    }
+
+    @Test
+    public void scanDetectsStaleKeysThatHaveNoBackingRecord() throws Exception {
+        KeyInfo keyInfo = new KeyInfoImpl(new SimpleIndexField("field1", new LongKeyType()),
+                new SimpleIndexField("RECORD_POINTER", new LongKeyType()));
+        BTreeIndex index = new BTreeIndex(new File(tmpDir, "indexbag_field1.idx"), keyInfo);
+        try {
+            index.insertIntoIndex(new LongKey(99).addKey(keyInfo.getKeyNameMapper(), "RECORD_POINTER", new LongKey(1099)));
+
+            IndexScanReport report = index.scan(ScanIntent.RESCAN, List.<IndexableItem>of().iterator());
+
+            assertEquals(IndexState.INVALID, report.getState());
+            assertEquals(0, report.getCompleteness());
+        } finally {
+            index.close();
+        }
+    }
+
+    @Test
+    public void versionFourHeaderRemainsReadableForInPlaceMigration() throws Exception {
+        File indexFile = new File(tmpDir, "indexbag_field1.idx");
+        KeyInfo keyInfo = new KeyInfoImpl(new SimpleIndexField("field1", new LongKeyType()),
+                new SimpleIndexField("RECORD_POINTER", new LongKeyType()));
+        BTreeIndex index = new BTreeIndex(indexFile, keyInfo);
+        index.insertIntoIndex(new LongKey(7).addKey(keyInfo.getKeyNameMapper(), "RECORD_POINTER", new LongKey(1007)));
+        index.close();
+
+        try(RandomAccessFile file = new RandomAccessFile(indexFile, "rw")) {
+            file.seek(28L + 4L);
+            file.writeInt(4);
+        }
+
+        BTreeIndex legacy = new BTreeIndex(indexFile, keyInfo);
+        try {
+            assertFalse(legacy.searchIndex(new com.oberasoftware.jasdb.core.index.query.EqualsCondition(new LongKey(7)),
+                    com.oberasoftware.jasdb.api.index.Index.NO_SEARCH_LIMIT).isEmpty());
+        } finally {
+            legacy.close();
+        }
+    }
+
+    @Test
+    public void validBackupGenerationIsRestoredWhenPublishedGenerationIsCorrupt() throws Exception {
+        File indexFile = new File(tmpDir, "indexbag_field1.idx");
+        File backupFile = new File(indexFile + ".backup");
+        KeyInfo keyInfo = new KeyInfoImpl(new SimpleIndexField("field1", new LongKeyType()),
+                new SimpleIndexField("RECORD_POINTER", new LongKeyType()));
+        BTreeIndex index = new BTreeIndex(indexFile, keyInfo);
+        index.insertIntoIndex(new LongKey(17).addKey(keyInfo.getKeyNameMapper(), "RECORD_POINTER", new LongKey(1017)));
+        index.close();
+        Files.copy(indexFile.toPath(), backupFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+
+        try(RandomAccessFile file = new RandomAccessFile(indexFile, "rw")) {
+            long checksumPosition = 28L + 20L;
+            file.seek(checksumPosition);
+            int checksum = file.readInt();
+            file.seek(checksumPosition);
+            file.writeInt(checksum ^ 0x01010101);
+        }
+
+        BTreeIndex recovered = new BTreeIndex(indexFile, keyInfo);
+        try {
+            assertFalse(recovered.searchIndex(new com.oberasoftware.jasdb.core.index.query.EqualsCondition(new LongKey(17)),
+                    com.oberasoftware.jasdb.api.index.Index.NO_SEARCH_LIMIT).isEmpty());
+        } finally {
+            if(recovered.getState() == IndexState.OK) {
+                recovered.close();
+            }
         }
     }
 }

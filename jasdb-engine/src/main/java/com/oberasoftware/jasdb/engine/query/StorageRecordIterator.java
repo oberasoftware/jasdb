@@ -8,21 +8,20 @@
 package com.oberasoftware.jasdb.engine.query;
 
 import com.oberasoftware.jasdb.api.exceptions.JasDBStorageException;
+import com.oberasoftware.jasdb.api.exceptions.RuntimeJasDBException;
 import com.oberasoftware.jasdb.api.session.Entity;
 import com.oberasoftware.jasdb.api.session.query.QueryResult;
 import com.oberasoftware.jasdb.api.storage.RecordIterator;
 import com.oberasoftware.jasdb.api.storage.RecordResult;
 import com.oberasoftware.jasdb.engine.BagOperationUtil;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.Iterator;
+import java.util.NoSuchElementException;
 
 public class StorageRecordIterator implements QueryResult {
-    private static final Logger LOG = LoggerFactory.getLogger(StorageRecordIterator.class);
-
 	private RecordIterator recordIterator;
     private long size;
+    private boolean closed;
 	
 	public StorageRecordIterator(long size, RecordIterator recordIterator) {
         this.size = size;
@@ -31,22 +30,24 @@ public class StorageRecordIterator implements QueryResult {
 	
 	@Override
 	public boolean hasNext() {
-		return this.recordIterator.hasNext();
+		return !closed && this.recordIterator.hasNext();
 	}
 
 	@Override
 	public Entity next() {
+		if(!hasNext()) {
+			throw new NoSuchElementException("No more records are available");
+		}
 		RecordResult result = recordIterator.next();
         try {
 
             if(result.isRecordFound()) {
                 return BagOperationUtil.toEntity(result.getStream());
             } else {
-                return null;
+                throw new RuntimeJasDBException("Record iterator returned an unavailable record");
             }
         } catch(JasDBStorageException e) {
-            LOG.error("", e);
-            return null;
+            throw new RuntimeJasDBException("Unable to deserialize record while iterating", e);
         }
 	}
 
@@ -66,11 +67,12 @@ public class StorageRecordIterator implements QueryResult {
 
     @Override
     public void close() {
-
+        closed = true;
+        recordIterator.close();
     }
 
     @Override
     public boolean isClosed() {
-        return false;
+        return closed;
     }
 }

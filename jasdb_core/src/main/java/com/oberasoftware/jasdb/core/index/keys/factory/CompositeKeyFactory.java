@@ -139,6 +139,7 @@ public class CompositeKeyFactory implements KeyFactory {
                     return false;
                 }
             }
+            return true;
         }
         return false;
     }

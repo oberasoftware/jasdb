@@ -44,6 +44,9 @@ import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.Iterator;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
@@ -60,6 +63,8 @@ public class BTreeIndex implements Index {
 
     private static final int DATA_BLOCK_SIZE = 8192;
     private static final int DEFAULT_PAGE_SIZE = 512;
+    private static final String REBUILD_SUFFIX = ".rebuild";
+    private static final String BACKUP_SUFFIX = ".backup";
 
     private FileLock fileLock;
 
@@ -151,47 +156,108 @@ public class BTreeIndex implements Index {
     }
 
     private void initializeIndex() throws JasDBStorageException {
-        if(this.rootBlock == null) {
-            IndexHeader indexHeader;
-            boolean createNew;
-
+        boolean restoredBackup = false;
+        while(this.rootBlock == null) {
             try {
-                this.randomAccess = new RandomAccessFile(indexLocation, "rw");
-                this.channel = randomAccess.getChannel();
-                this.fileLock = this.channel.lock();
-
-                this.dataBlockFactory = new DataBlockFactoryImpl(indexLocation, channel, DATA_BLOCK_SIZE);
-                this.dataBlockFactory.open();
-
-                DataBlock headerBlock = dataBlockFactory.getHeaderBlock();
-
-                if(headerBlock.getHeader().marker() == 0) {
-                    indexHeader = BtreeIndexHeader.createHeader(headerBlock, pageSize, 0, keyInfo);
-                    createNew = true;
-                } else {
-                    createNew = false;
-                    indexHeader = BtreeIndexHeader.loadAndValidateHeader(headerBlock, keyInfo);
-                    recordCount.set(indexHeader.count());
-                }
-
-                this.persister = new BtreePlusBlockPersister(dataBlockFactory, indexHeader.getPageSize(), keyInfo);
-                this.lockManager = persister.getLockManager();
-            } catch(ConfigurationException | IOException e) {
+                recoverGenerationFiles();
+                initializeCurrentGeneration();
+                discardValidatedBackup();
+                return;
+            } catch(IOException | JasDBStorageException e) {
                 state = IndexState.INVALID;
+                cleanupFailedInitialization(e);
+                if(!restoredBackup) {
+                    try {
+                        if(restoreBackupGeneration()) {
+                            resetRuntimeState();
+                            restoredBackup = true;
+                            continue;
+                        }
+                    } catch(IOException recoveryFailure) {
+                        e.addSuppressed(recoveryFailure);
+                    }
+                }
                 throw new JasDBStorageException("Unable to open index", e);
             }
+        }
+    }
 
-            if(createNew) {
-                this.rootBlock = (RootBlock) persister.createBlock(BlockTypes.ROOTBLOCK, -1);
-                this.rootBlock.setModified(true);
-            } else {
-                this.rootBlock = (RootBlock) persister.loadBlock(indexHeader.getHeaderSize());
+    private void initializeCurrentGeneration() throws IOException, JasDBStorageException {
+        this.randomAccess = new RandomAccessFile(indexLocation, "rw");
+        this.channel = randomAccess.getChannel();
+        this.fileLock = this.channel.lock();
+
+        this.dataBlockFactory = new DataBlockFactoryImpl(indexLocation, channel, DATA_BLOCK_SIZE);
+        this.dataBlockFactory.open();
+
+        DataBlock headerBlock = dataBlockFactory.getHeaderBlock();
+        IndexHeader indexHeader;
+        boolean createNew;
+        if(headerBlock.getHeader().marker() == 0) {
+            indexHeader = BtreeIndexHeader.createHeader(headerBlock, pageSize, 0, keyInfo);
+            createNew = true;
+        } else {
+            createNew = false;
+            indexHeader = BtreeIndexHeader.loadAndValidateHeader(headerBlock, keyInfo);
+            recordCount.set(indexHeader.count());
+        }
+
+        this.persister = new BtreePlusBlockPersister(dataBlockFactory, indexHeader.getPageSize(), keyInfo,
+                indexLocation.getAbsoluteFile().toPath().normalize().toString());
+        this.lockManager = persister.getLockManager();
+
+        if(createNew) {
+            this.rootBlock = (RootBlock) persister.createBlock(BlockTypes.ROOTBLOCK, -1);
+            this.rootBlock.setModified(true);
+        } else {
+            this.rootBlock = (RootBlock) persister.loadBlock(indexHeader.getHeaderSize());
+        }
+        rangeSearchOperation = new RangeSearchOperation(lockManager, persister, rootBlock, keyInfo);
+        equalsSearchOperation = new EqualsSearchOperation(lockManager, rootBlock, keyInfo);
+        notEqualsSearchOperation = new NotEqualsSearchOperation(lockManager, keyInfo, rootBlock, persister);
+
+        state = IndexState.OK;
+    }
+
+    private void discardValidatedBackup() {
+        File backupLocation = new File(indexLocation.toString() + BACKUP_SUFFIX);
+        if(backupLocation.exists()) {
+            try {
+                Files.deleteIfExists(backupLocation.toPath());
+            } catch(IOException e) {
+                LOG.warn("Unable to remove validated prior index generation: {}", backupLocation, e);
             }
-            rangeSearchOperation = new RangeSearchOperation(lockManager, persister, rootBlock, keyInfo);
-            equalsSearchOperation = new EqualsSearchOperation(lockManager, rootBlock, keyInfo);
-            notEqualsSearchOperation = new NotEqualsSearchOperation(lockManager, keyInfo, rootBlock, persister);
+        }
+    }
 
-            state = IndexState.OK;
+    private boolean restoreBackupGeneration() throws IOException {
+        File backupLocation = new File(indexLocation.toString() + BACKUP_SUFFIX);
+        if(!backupLocation.exists()) {
+            return false;
+        }
+        Files.deleteIfExists(indexLocation.toPath());
+        moveAtomically(backupLocation, indexLocation);
+        return true;
+    }
+
+    private void cleanupFailedInitialization(Exception originalFailure) {
+        try {
+            if(fileLock != null && fileLock.isValid()) {
+                fileLock.release();
+            }
+            if(channel != null) {
+                channel.close();
+            }
+            if(randomAccess != null) {
+                randomAccess.close();
+            }
+        } catch(IOException cleanupFailure) {
+            originalFailure.addSuppressed(cleanupFailure);
+        } finally {
+            fileLock = null;
+            channel = null;
+            randomAccess = null;
+            dataBlockFactory = null;
         }
     }
 
@@ -328,7 +394,7 @@ public class BTreeIndex implements Index {
         lockManager.acquireLock(LockIntentType.UPDATE, rootBlock);
         try {
             LeaveBlock leaveBlock = rootBlock.findLeaveBlock(LockIntentType.UPDATE, oldKey);
-            doLeaveBlockUpdate(leaveBlock, newKey);
+            doLeaveBlockUpdate(leaveBlock, oldKey, newKey);
         } finally {
             lockManager.releaseLockChain();
             resourceLockManager.sharedUnlock();
@@ -336,11 +402,11 @@ public class BTreeIndex implements Index {
         }
     }
 
-    private void doLeaveBlockUpdate(LeaveBlock leaveBlock, Key key) throws JasDBStorageException {
-        if(leaveBlock.contains(key)) {
-            leaveBlock.updateKey(key);
+    private void doLeaveBlockUpdate(LeaveBlock leaveBlock, Key oldKey, Key newKey) throws JasDBStorageException {
+        if(leaveBlock.contains(oldKey)) {
+            leaveBlock.updateKey(newKey);
         } else {
-            throw new JasDBStorageException("Unable to update key: " + key + " cannot be found in the index");
+            throw new JasDBStorageException("Unable to update key: " + oldKey + " cannot be found in the index");
         }
     }
 
@@ -387,7 +453,7 @@ public class BTreeIndex implements Index {
             }
         } finally {
             resourceLockManager.exclusiveUnlock(true);
-            fullLock.lock();
+            fullLock.unlock();
         }
     }
 
@@ -413,7 +479,13 @@ public class BTreeIndex implements Index {
     @Override
     public void flushIndex() throws JasDBStorageException {
         openIndex();
-        persister.flush();
+        try {
+            BtreeIndexHeader.createHeader(dataBlockFactory.getHeaderBlock(), pageSize, recordCount.get(), keyInfo);
+            persister.flush();
+            dataBlockFactory.flush();
+        } catch(IOException e) {
+            throw new JasDBStorageException("Unable to flush index header", e);
+        }
     }
 
     @Override
@@ -440,11 +512,8 @@ public class BTreeIndex implements Index {
         fullLock.lock();
         resourceLockManager.exclusiveLock();
         try {
-            resetIndex();
-
             state = IndexState.REBUILDING;
-            IndexRebuildUtil.bulkInsertIndex(this, keyInfo, indexableItems);
-            flushIndex();
+            rebuildGeneration(indexableItems);
             state = IndexState.OK;
         } finally {
             resourceLockManager.exclusiveUnlock();
@@ -452,17 +521,112 @@ public class BTreeIndex implements Index {
         }
     }
 
-    private void resetIndex() throws JasDBStorageException {
-        //we close so the old index can be removed and reopened with a new fresh file
-        if(!closed) {
-            closeIndexResources();
-        }
+    private void rebuildGeneration(Iterator<IndexableItem> indexableItems) throws JasDBStorageException {
+        File rebuildLocation = new File(indexLocation.toString() + REBUILD_SUFFIX);
+        File backupLocation = new File(indexLocation.toString() + BACKUP_SUFFIX);
+        BTreeIndex rebuiltIndex = new BTreeIndex(rebuildLocation, keyInfo);
+        rebuiltIndex.pageSize = pageSize;
+        try {
+            Files.deleteIfExists(rebuildLocation.toPath());
+            IndexRebuildUtil.bulkInsertIndex(rebuiltIndex, keyInfo, indexableItems);
+            rebuiltIndex.flushIndex();
+            rebuiltIndex.close();
 
-        if(!indexLocation.exists() || indexLocation.delete()) {
-            closed = false;
-            rootBlock = null;
-        } else {
-            throw new JasDBStorageException("Unable to reset index, old index could not be removed");
+            closeIndexResources();
+            Files.deleteIfExists(backupLocation.toPath());
+            boolean previousGenerationExists = indexLocation.exists();
+            if(previousGenerationExists) {
+                moveAtomically(indexLocation, backupLocation);
+            }
+            try {
+                moveAtomically(rebuildLocation, indexLocation);
+            } catch(IOException publishFailure) {
+                Files.deleteIfExists(indexLocation.toPath());
+                if(previousGenerationExists) {
+                    moveAtomically(backupLocation, indexLocation);
+                }
+                throw publishFailure;
+            }
+            resetRuntimeState();
+            initializeIndex();
+            Files.deleteIfExists(backupLocation.toPath());
+        } catch(IOException e) {
+            restorePreviousGeneration(backupLocation);
+            throw new JasDBStorageException("Unable to publish rebuilt index generation", e);
+        } catch(JasDBStorageException e) {
+            try {
+                if(!rebuiltIndex.closed) {
+                    rebuiltIndex.close();
+                }
+            } catch(JasDBStorageException ignored) {
+                // Preserve the original rebuild failure.
+            }
+            try {
+                Files.deleteIfExists(rebuildLocation.toPath());
+            } catch(IOException cleanupFailure) {
+                e.addSuppressed(cleanupFailure);
+            }
+            if(backupLocation.exists()) {
+                try {
+                    if(channel != null) {
+                        closeIndexResources();
+                    }
+                    Files.deleteIfExists(indexLocation.toPath());
+                    moveAtomically(backupLocation, indexLocation);
+                    resetRuntimeState();
+                    initializeIndex();
+                } catch(IOException | JasDBStorageException recoveryFailure) {
+                    state = IndexState.INVALID;
+                    e.addSuppressed(recoveryFailure);
+                }
+            } else {
+                state = IndexState.OK;
+            }
+            throw e;
+        }
+    }
+
+    private void recoverGenerationFiles() throws IOException {
+        File rebuildLocation = new File(indexLocation.toString() + REBUILD_SUFFIX);
+        File backupLocation = new File(indexLocation.toString() + BACKUP_SUFFIX);
+        if(backupLocation.exists() && !indexLocation.exists()) {
+            moveAtomically(backupLocation, indexLocation);
+        }
+        Files.deleteIfExists(rebuildLocation.toPath());
+    }
+
+    private void restorePreviousGeneration(File backupLocation) throws JasDBStorageException {
+        try {
+            if(backupLocation.exists() && !indexLocation.exists()) {
+                moveAtomically(backupLocation, indexLocation);
+            }
+            if(rootBlock == null || closed) {
+                resetRuntimeState();
+                initializeIndex();
+            }
+            state = IndexState.OK;
+        } catch(IOException recoveryFailure) {
+            state = IndexState.INVALID;
+            throw new JasDBStorageException("Unable to restore previous index generation", recoveryFailure);
+        }
+    }
+
+    private void resetRuntimeState() {
+        rootBlock = null;
+        persister = null;
+        dataBlockFactory = null;
+        channel = null;
+        randomAccess = null;
+        fileLock = null;
+        closed = false;
+        recordCount.set(0);
+    }
+
+    private void moveAtomically(File source, File target) throws IOException {
+        try {
+            Files.move(source.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch(AtomicMoveNotSupportedException e) {
+            Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
         }
     }
 
