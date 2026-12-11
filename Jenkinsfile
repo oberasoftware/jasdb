@@ -61,7 +61,7 @@ if not artifacts:raise SystemExit('No release artifacts were produced')
 review.update(repository='https://github.com/oberasoftware/jasdb',targetBranch='master',buildNumber=int(os.environ['BUILD_NUMBER']),
               verifyOnly=os.environ.get('VERIFY_ONLY','true')=='true',integrated=False,status='BUILT',artifacts=artifacts)
 Path('target').mkdir(exist_ok=True)
-Path('target/orchestrator-release.json').write_text(json.dumps(review,indent=2)+'\n')
+Path('target/orchestrator-release.json').write_text(json.dumps(review,indent=2)+chr(10))
 PY
 '''
                 stash name: 'jasdb-receipt', includes: 'target/orchestrator-release.json'
@@ -83,7 +83,7 @@ import json,os
 from pathlib import Path
 p=Path('target/orchestrator-release.json');r=json.loads(p.read_text())
 r.update(status='VERIFIED',integrated=os.environ.get('VERIFY_ONLY','true')!='true')
-p.write_text(json.dumps(r,indent=2)+'\n')
+p.write_text(json.dumps(r,indent=2)+chr(10))
 PY'''
                 archiveArtifacts artifacts: 'target/orchestrator-release.json', fingerprint: true
             }
