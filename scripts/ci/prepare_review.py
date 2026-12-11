@@ -68,12 +68,23 @@ def verify_only():
     Path('.ci-review.json').write_text(json.dumps({'delivery': delivery, 'reviewCommit': commit, 'commit': commit}))
 
 
-if __name__ == '__main__':
+def main():
     if os.environ.get('TARGET_BRANCH', 'master') != 'master':
         raise ValueError('This pipeline only integrates the master branch')
     if os.environ.get('INTEGRATE_REVIEW') == 'true':
         integrate()
-    elif os.environ.get('VERIFY_ONLY', 'true') == 'true':
-        verify_only()
     else:
-        prepare(os.environ['DELIVERY_ID'], os.environ['REVIEW_BRANCH'], os.environ['REVIEW_COMMIT'])
+        verify = os.environ.get('VERIFY_ONLY', 'true').lower()
+        if verify not in ('true', 'false'):
+            raise ValueError('VERIFY_ONLY must be true or false')
+        if verify == 'true':
+            verify_only()
+        else:
+            required = ('DELIVERY_ID', 'REVIEW_BRANCH', 'REVIEW_COMMIT')
+            if any(not os.environ.get(name) for name in required):
+                raise ValueError('Accepted builds require DELIVERY_ID, REVIEW_BRANCH and REVIEW_COMMIT')
+            prepare(*(os.environ[name] for name in required))
+
+
+if __name__ == '__main__':
+    main()

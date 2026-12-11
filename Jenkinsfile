@@ -8,12 +8,16 @@ pipeline {
         timeout(time: 90, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '15', artifactNumToKeepStr: '5'))
     }
-    parameters {
-        string(name: 'DELIVERY_ID', defaultValue: '', description: 'Orchestrator acceptance or connection-check ID.')
-        string(name: 'REVIEW_COMMIT', defaultValue: '', description: 'Exact reviewed source; empty uses master for a manual test.')
-        string(name: 'REVIEW_BRANCH', defaultValue: '', description: 'Immutable accepted Orchestrator branch.')
-        string(name: 'TARGET_BRANCH', defaultValue: 'master', description: 'This pipeline supports master only.')
-        booleanParam(name: 'VERIFY_ONLY', defaultValue: true, description: 'Test and archive artifacts without merging changes or publishing externally.')
+    triggers {
+        pollSCM('H/15 * * * *')
+        cron('@midnight')
+    }
+    environment {
+        DELIVERY_ID = ''
+        REVIEW_COMMIT = ''
+        REVIEW_BRANCH = ''
+        TARGET_BRANCH = 'master'
+        VERIFY_ONLY = 'true'
     }
     stages {
         stage('Prepare exact source') {
@@ -21,6 +25,7 @@ pipeline {
             steps {
                 deleteDir()
                 checkout scm
+                sh 'python3 -B -m unittest discover -s scripts/tests -v'
                 sh 'cp scripts/ci/prepare_review.py .ci-helper.py; python3 .ci-helper.py'
                 stash name: 'jasdb-source', includes: '**/*', excludes: '**/target/**,.ci-home/**', useDefaultExcludes: false
             }
@@ -67,17 +72,12 @@ PY
                 cleanup { deleteDir() }
             }
         }
-        stage('Integrate verified change') {
+        stage('Publish verified build') {
             agent { label 'built-in' }
             steps {
                 deleteDir()
                 unstash 'jasdb-source'
                 unstash 'jasdb-receipt'
-                script {
-                    if (params.VERIFY_ONLY == false) {
-                        withEnv(['INTEGRATE_REVIEW=true']) { sh 'python3 .ci-helper.py' }
-                    }
-                }
                 sh '''python3 - <<'PY'
 import json,os
 from pathlib import Path

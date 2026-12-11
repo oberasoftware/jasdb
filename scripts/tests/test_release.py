@@ -84,6 +84,36 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.prepare(self.delivery, 'master', self.reviewed)
 
+    def test_build_without_parameters_verifies_current_master(self):
+        self.commit('latest.txt', 'latest master')
+        self.git('push', 'origin', 'master')
+        latest = self.git('rev-parse', 'HEAD')
+        with patch.dict(os.environ, {}, clear=True):
+            release.main()
+        receipt = json.loads(Path('.ci-review.json').read_text())
+        self.assertEqual(latest, receipt['commit'])
+        self.assertEqual('', receipt['delivery'])
+        self.assertEqual(latest, self.git('ls-remote', 'origin', 'refs/heads/master').split()[0])
+
+    def test_orchestrator_parameters_prepare_and_integrate_review(self):
+        parameters = {'DELIVERY_ID': self.delivery, 'REVIEW_BRANCH': self.branch,
+                      'REVIEW_COMMIT': self.reviewed, 'TARGET_BRANCH': 'master', 'VERIFY_ONLY': 'false'}
+        with patch.dict(os.environ, parameters, clear=True):
+            release.main()
+        receipt = json.loads(Path('.ci-review.json').read_text())
+        self.assertEqual(self.reviewed, receipt['reviewCommit'])
+        self.assertEqual(self.base, self.git('ls-remote', 'origin', 'refs/heads/master').split()[0])
+        with patch.dict(os.environ, {'INTEGRATE_REVIEW': 'true'}, clear=True):
+            release.main()
+        self.assertEqual(receipt['commit'], self.git('ls-remote', 'origin', 'refs/heads/master').split()[0])
+
+    def test_incomplete_or_invalid_requests_do_not_modify_master(self):
+        for parameters in ({'VERIFY_ONLY': 'false'}, {'VERIFY_ONLY': 'invalid'}, {'TARGET_BRANCH': 'other'}):
+            with self.subTest(parameters=parameters), patch.dict(os.environ, parameters, clear=True):
+                with self.assertRaises(ValueError):
+                    release.main()
+        self.assertEqual(self.base, self.git('ls-remote', 'origin', 'refs/heads/master').split()[0])
+
 
 if __name__ == '__main__':
     unittest.main()
