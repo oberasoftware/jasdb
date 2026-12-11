@@ -27,7 +27,7 @@ public class ConcurrencyTest {
 	private static final Logger log = LoggerFactory.getLogger(ConcurrencyTest.class);
 
     private static final Random rnd = new Random(System.currentTimeMillis());
-	private static final int NUMBER_ENTITIES = 10000;
+    private static final int NUMBER_ENTITIES = 10000;
 	private static final int NUMBER_THREADS = 20;
 
     private static final String TESTBAG = "testbag";
@@ -161,7 +161,7 @@ public class ConcurrencyTest {
 
 		int nrReaderThreads = 10;
 		int nrWriterThreads = 5;
-		int writerCreateItems = NUMBER_ENTITIES;
+        int writerCreateItems = NUMBER_ENTITIES;
 		
 		List<Thread> threads = new ArrayList<>();
 		Map<Thread, ReadThread> readers = createReaderThreads(nrReaderThreads, false);
