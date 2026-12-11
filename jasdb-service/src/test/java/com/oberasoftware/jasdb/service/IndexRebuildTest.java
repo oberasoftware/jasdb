@@ -57,7 +57,7 @@ public class IndexRebuildTest {
 
     @Test
     public void testIndexCreateExistingData() throws Exception {
-        int testSize = 10000;
+        int testSize = Integer.getInteger("jasdb.test.entities", 10000);
         DBSession session = new LocalDBSession();
         EntityBag bag = session.createOrGetBag("bag0");
         for(int i=0; i<testSize; i++) {
@@ -80,7 +80,7 @@ public class IndexRebuildTest {
 
     @Test
     public void testIndexStartCorrupt() throws Exception {
-        int testSize = 10000;
+        int testSize = Integer.getInteger("jasdb.test.entities", 10000);
         DBSession session = new LocalDBSession();
         try {
             EntityBag bag = session.createOrGetBag("bag0");

@@ -27,7 +27,7 @@ import static org.junit.Assert.*;
  * @author Renze de Vries
  */
 public abstract class QueryBaseTest {
-    static final int NUMBER_ENTITIES = 1000;
+    static final int NUMBER_ENTITIES = Integer.getInteger("jasdb.test.query.entities", 1000);
     static final int MAX_AGE = 50;
 
     Map<Long, String> longToId = new HashMap<>();
@@ -64,12 +64,12 @@ public abstract class QueryBaseTest {
         bag.ensureIndex(new SimpleIndexField("embed.embeddedProperty", new StringKeyType()), false);
         bag.ensureIndex(new SimpleCompositeIndexField(new SimpleIndexField("age", new LongKeyType()), new SimpleIndexField("mainCity", new StringKeyType())), false);
 
-        Random rnd = new Random(System.currentTimeMillis());
+        Random rnd = new Random(42);
         for(int i=0; i< NUMBER_ENTITIES; i++) {
             String value = "value" + i;
             Long lValue = (long) i;
             String fieldValue = "myValue" + i;
-            Long age = (long) rnd.nextInt(MAX_AGE);
+            Long age = (long) (i % MAX_AGE);
 
             String city1 = SimpleBaseTest.possibleCities[rnd.nextInt(SimpleBaseTest.possibleCities.length)];
 
