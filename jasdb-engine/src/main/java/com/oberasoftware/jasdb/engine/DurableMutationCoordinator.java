@@ -50,6 +50,14 @@ final class DurableMutationCoordinator implements AutoCloseable {
 
     private final File stateFile;
     private final MutationLog mutationLog;
+    private final boolean synchronousWrites;
+    private final CheckpointFlusher checkpointFlusher;
+
+    @FunctionalInterface
+    interface CheckpointFlusher {
+        void flush() throws JasDBStorageException;
+    }
+
     private final Map<String, Long> revisions = new HashMap<>();
     private final Map<UUID, Completion> completedOperations = new HashMap<>();
     private boolean unhealthy;
@@ -62,6 +70,13 @@ final class DurableMutationCoordinator implements AutoCloseable {
     }
 
     DurableMutationCoordinator(File journalFile, MutationLog mutationLog) {
+        this(journalFile, mutationLog, true, () -> { });
+    }
+
+    DurableMutationCoordinator(File journalFile, MutationLog mutationLog, boolean synchronousWrites,
+                               CheckpointFlusher checkpointFlusher) {
+        this.synchronousWrites = synchronousWrites;
+        this.checkpointFlusher = checkpointFlusher;
         this.mutationLog = mutationLog;
         this.stateFile = new File(journalFile + ".state");
     }
@@ -109,12 +124,16 @@ final class DurableMutationCoordinator implements AutoCloseable {
         MutationLog.Mutation mutation = new MutationLog.Mutation(operationId, documentId, before, after,
                 0, previousRevision, previousRevision + 1);
         try {
-            mutationLog.prepare(mutation);
+            if(synchronousWrites) {
+                mutationLog.prepare(mutation);
+            }
             applier.apply(documentId, after);
-            mutationLog.commit(mutation);
+            if(synchronousWrites) {
+                mutationLog.commit(mutation);
+            }
             recordCompletion(mutation);
             mutationsSinceCheckpoint++;
-            if(mutationsSinceCheckpoint >= CHECKPOINT_INTERVAL) {
+            if(synchronousWrites && mutationsSinceCheckpoint >= CHECKPOINT_INTERVAL) {
                 checkpoint();
             }
             return mutation.newRevision();
@@ -166,7 +185,19 @@ final class DurableMutationCoordinator implements AutoCloseable {
         }
     }
 
+    synchronized void flush() throws JasDBStorageException {
+        ensureHealthy();
+        try {
+            checkpoint();
+        } catch(JasDBStorageException | RuntimeException e) {
+            unhealthy = true;
+            throw e;
+        }
+    }
+
     private void checkpoint() throws JasDBStorageException {
+        // Persist applied records and indexes before publishing revisions or discarding recovery frames.
+        checkpointFlusher.flush();
         saveState();
         mutationLog.checkpoint();
         recoveryApplied = false;

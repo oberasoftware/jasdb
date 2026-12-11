@@ -158,4 +158,70 @@ public class DurableMutationCoordinatorTest {
         assertEquals(0, applies.get());
         reopened.close();
     }
+    @Test
+    public void failedPageFlushRetainsJournalForRecovery() throws Exception {
+        File journal = new File(temporaryFolder.getRoot(), "flush-failure.wal");
+        MutationLog log = new MutationLog(journal);
+        DurableMutationCoordinator coordinator = new DurableMutationCoordinator(journal, log, true, () -> {
+            throw new JasDBStorageException("injected page flush failure");
+        });
+        coordinator.open((id, contents) -> { });
+        coordinator.execute(UUID.randomUUID(), "document", null, "value", (id, contents) -> { });
+        long journalSize = journal.length();
+        assertThrows(JasDBStorageException.class, coordinator::flush);
+        assertFalse(coordinator.isHealthy());
+        assertEquals(journalSize, journal.length());
+        coordinator.close();
+
+        AtomicReference<String> recovered = new AtomicReference<>();
+        DurableMutationCoordinator reopened = new DurableMutationCoordinator(journal);
+        reopened.open((id, contents) -> recovered.set(contents));
+        assertEquals("value", recovered.get());
+        reopened.finishRecovery();
+        reopened.close();
+    }
+
+    @Test
+    public void bufferedCheckpointPersistsRevisionAndRetryStateAfterPages() throws Exception {
+        File journal = new File(temporaryFolder.getRoot(), "buffered.wal");
+        AtomicInteger flushes = new AtomicInteger();
+        DurableMutationCoordinator coordinator = new DurableMutationCoordinator(journal, new MutationLog(journal),
+                false, () -> flushes.incrementAndGet());
+        coordinator.open((id, contents) -> { });
+        UUID operationId = UUID.randomUUID();
+        coordinator.execute(operationId, "document", null, "value", (id, contents) -> { });
+        assertEquals(0, flushes.get());
+        assertEquals(8, journal.length());
+        coordinator.flush();
+        assertEquals(1, flushes.get());
+        coordinator.close();
+
+        DurableMutationCoordinator reopened = new DurableMutationCoordinator(journal);
+        reopened.open((id, contents) -> { });
+        assertEquals(1, reopened.revision("document"));
+        assertTrue(reopened.isCompleted(operationId, "document", "value"));
+        reopened.close();
+    }
+
+    @Test
+    public void bufferedModeRecoversExistingSynchronousJournal() throws Exception {
+        File journal = new File(temporaryFolder.getRoot(), "switch-mode.wal");
+        UUID operationId = UUID.randomUUID();
+        try(MutationLog log = new MutationLog(journal)) {
+            log.open();
+            MutationLog.Mutation mutation = new MutationLog.Mutation(operationId, "document", null, "value", 0, 0, 1);
+            log.prepare(mutation);
+            log.commit(mutation);
+        }
+        AtomicReference<String> recovered = new AtomicReference<>();
+        DurableMutationCoordinator coordinator = new DurableMutationCoordinator(journal, new MutationLog(journal),
+                false, () -> { });
+        coordinator.open((id, contents) -> recovered.set(contents));
+        assertEquals("value", recovered.get());
+        coordinator.finishRecovery();
+        assertEquals(1, coordinator.revision("document"));
+        assertTrue(coordinator.isCompleted(operationId, "document", "value"));
+        coordinator.close();
+    }
+
 }

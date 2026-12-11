@@ -58,16 +58,26 @@ public class TransactionalRecordWriter implements RecordWriter<UUIDKey> {
 
     private Writer writer;
     private final MutationLog mutationLog;
+    private final boolean synchronousWrites;
     private final Lock mutationLock = new ReentrantLock();
     private final AtomicLong revisionSequence = new AtomicLong();
     private int successfulMutationsSinceCheckpoint;
     private volatile boolean failed;
 
-	public TransactionalRecordWriter(File recordLocation) {
+    public TransactionalRecordWriter(File recordLocation) {
+        this(recordLocation, Boolean.getBoolean("jasdb.syncWrites"));
+    }
+
+    /**
+     * Buffered writes become durable on flush/close. Synchronous writes force the WAL for each mutation.
+     * Existing WAL entries are always recovered, regardless of the selected write mode.
+     */
+    public TransactionalRecordWriter(File recordLocation, boolean synchronousWrites) {
+        this.synchronousWrites = synchronousWrites;
         this.indexLocation = new File(FileUtils.removeExtension(recordLocation.toString()) + ".idx");
         this.writer = new FSWriter(recordLocation);
-		this.mutationLog = new MutationLog(new File(recordLocation.toString() + ".wal"));
-	}
+        this.mutationLog = new MutationLog(new File(recordLocation.toString() + ".wal"));
+    }
 
 	@Override
 	public void openWriter() throws JasDBStorageException {
@@ -232,9 +242,13 @@ public class TransactionalRecordWriter implements RecordWriter<UUIDKey> {
             MutationLog.Mutation mutation = new MutationLog.Mutation(UUID.randomUUID(), documentId.getValue(), before, after,
                     0, previousRevision, newRevision);
             try {
-                mutationLog.prepare(mutation);
+                if(synchronousWrites) {
+                    mutationLog.prepare(mutation);
+                }
                 applyState(documentId, after);
-                mutationLog.commit(mutation);
+                if(synchronousWrites) {
+                    mutationLog.commit(mutation);
+                }
             } catch(JasDBStorageException | RuntimeException mutationFailure) {
                 failed = true;
                 rollback(documentId, before, mutationFailure);
@@ -246,7 +260,7 @@ public class TransactionalRecordWriter implements RecordWriter<UUIDKey> {
 
             successfulMutationsSinceCheckpoint++;
             try {
-                if(successfulMutationsSinceCheckpoint >= CHECKPOINT_INTERVAL) {
+                if(synchronousWrites && successfulMutationsSinceCheckpoint >= CHECKPOINT_INTERVAL) {
                     checkpointAppliedState();
                 }
             } catch(JasDBStorageException checkpointFailure) {

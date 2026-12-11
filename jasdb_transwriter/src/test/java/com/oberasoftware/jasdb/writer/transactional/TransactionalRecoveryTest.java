@@ -127,6 +127,42 @@ public class TransactionalRecoveryTest {
         }
     }
 
+    @Test
+    public void bufferedWritesDeferDurabilityUntilFlushAndSurviveReopen() throws Exception {
+        verifyWriteMode(false);
+    }
+
+    @Test
+    public void synchronousWritesJournalEachMutation() throws Exception {
+        verifyWriteMode(true);
+    }
+
+    private void verifyWriteMode(boolean synchronousWrites) throws Exception {
+        File records = new File(temporaryFolder.getRoot(), "mode.pjs");
+        UUIDKey id = new UUIDKey(UUID.randomUUID());
+        TransactionalRecordWriter writer = new TransactionalRecordWriter(records, synchronousWrites);
+        writer.openWriter();
+        try {
+            writer.writeRecord(id, RecordStreamUtil.toStream("new"));
+            File journal = new File(records + ".wal");
+            if(synchronousWrites) {
+                assertTrue(journal.length() > MutationLog.FILE_HEADER_SIZE);
+            } else {
+                assertEquals(MutationLog.FILE_HEADER_SIZE, journal.length());
+            }
+            writer.flush();
+            assertEquals(MutationLog.FILE_HEADER_SIZE, journal.length());
+        } finally {
+            writer.closeWriter();
+        }
+        writer = open(records);
+        try {
+            assertEquals("new", contents(writer.readRecord(id)));
+        } finally {
+            writer.closeWriter();
+        }
+    }
+
     private void write(File records, UUIDKey id, String value) throws Exception {
         TransactionalRecordWriter writer = open(records);
         try {

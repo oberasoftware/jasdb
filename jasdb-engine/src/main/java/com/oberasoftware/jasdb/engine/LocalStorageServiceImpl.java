@@ -30,6 +30,7 @@ import com.oberasoftware.jasdb.engine.query.operators.BlockOperation;
 import com.oberasoftware.jasdb.engine.search.EntityRetrievalOperation;
 import com.oberasoftware.jasdb.engine.search.QuerySearchOperation;
 import com.oberasoftware.jasdb.writer.transactional.TransactionalRecordWriter;
+import com.oberasoftware.jasdb.writer.transactional.MutationLog;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +38,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Component;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -123,8 +125,11 @@ public class LocalStorageServiceImpl implements StorageService {
         try {
             ensureHealthy();
             LOG.debug("Flushing bag data: {}", bagName);
-            recordWriterFactoryLoader.loadRecordWriter(instanceId, bagName).flush();
-            indexManagerFactory.getIndexManager(instanceId).flush(bagName);
+            if(mutationCoordinator != null) {
+                mutationCoordinator.flush();
+            } else {
+                flushMutationState();
+            }
         } finally {
             resourceLockManager.exclusiveUnlock(false);
         }
@@ -223,7 +228,10 @@ public class LocalStorageServiceImpl implements StorageService {
             throw new ConfigurationException("Unable to open record writer for instance/bag: " + instanceId + '/' + bagName);
         }
 
-        mutationCoordinator = new DurableMutationCoordinator(recordWriterFactoryLoader.getMutationCoordinatorPath(instanceId, bagName));
+        File journalFile = recordWriterFactoryLoader.getMutationCoordinatorPath(instanceId, bagName);
+        mutationCoordinator = new DurableMutationCoordinator(journalFile,
+                new MutationLog(journalFile),
+                Boolean.getBoolean("jasdb.syncWrites"), this::flushMutationState);
         mutationCoordinator.open(this::applyRecoveredDocumentState);
         if(mutationCoordinator.wasRecoveryApplied()) {
             LOG.info("Recovered interrupted mutation for bag: {}; rebuilding derived indexes", bagName);
@@ -373,7 +381,6 @@ public class LocalStorageServiceImpl implements StorageService {
         }
         mutationCoordinator.execute(operationId, entity.getInternalId(), before, after, (documentId, contents) -> {
             operation.doDataOperation(instanceId, bagName, entity);
-            flushMutationState();
         });
     }
 

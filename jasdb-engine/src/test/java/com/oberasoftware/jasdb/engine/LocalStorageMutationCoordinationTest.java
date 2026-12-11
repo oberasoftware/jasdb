@@ -8,6 +8,7 @@ import com.oberasoftware.jasdb.api.storage.RecordWriter;
 import com.oberasoftware.jasdb.core.SimpleEntity;
 import com.oberasoftware.jasdb.core.context.RequestContext;
 import com.oberasoftware.jasdb.engine.operations.DataOperation;
+import com.oberasoftware.jasdb.writer.transactional.MutationLog;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -24,6 +25,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -33,7 +35,7 @@ public class LocalStorageMutationCoordinationTest {
     public TemporaryFolder temporaryFolder = new TemporaryFolder();
 
     @Test
-    public void insertFlushesDocumentAndSecondaryIndexesBeforeDurableCompletionAndRetryIsIdempotent() throws Exception {
+    public void insertDefersPageFlushUntilCheckpointAndRetryIsIdempotent() throws Exception {
         LocalStorageServiceImpl service = new LocalStorageServiceImpl("instance", "bag");
         RecordWriterFactoryLoader loader = mock(RecordWriterFactoryLoader.class);
         RecordWriter recordWriter = mock(RecordWriter.class);
@@ -49,7 +51,11 @@ public class LocalStorageMutationCoordinationTest {
         DataOperation insert = mock(DataOperation.class);
 
         File journal = new File(temporaryFolder.getRoot(), "bag.engine.wal");
-        DurableMutationCoordinator coordinator = new DurableMutationCoordinator(journal);
+        DurableMutationCoordinator coordinator = new DurableMutationCoordinator(journal,
+                new MutationLog(journal), true, () -> {
+                    recordWriter.flush();
+                    indexManager.flush("bag");
+                });
         coordinator.open((id, contents) -> { });
         set(service, "recordWriterFactoryLoader", loader);
         set(service, "indexManagerFactory", indexManagerFactory);
@@ -63,13 +69,16 @@ public class LocalStorageMutationCoordinationTest {
         service.insertEntity(context, entity);
         service.insertEntity(context, entity);
 
+        verify(recordWriter, never()).flush();
+        verify(indexManager, never()).flush("bag");
+        assertEquals(1, service.getRevision(entity.getInternalId()));
+        coordinator.close();
         InOrder order = inOrder(insert, recordWriter, indexManager);
         order.verify(insert).doDataOperation("instance", "bag", entity);
         order.verify(recordWriter).flush();
         order.verify(indexManager).flush("bag");
         verify(insert, times(1)).doDataOperation("instance", "bag", entity);
         assertEquals(1, service.getRevision(entity.getInternalId()));
-        coordinator.close();
     }
 
     @Test

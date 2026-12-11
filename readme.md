@@ -153,6 +153,20 @@ In order to run JasDB the latest Dev branch, please build a local copy for now u
 ```make clean install```
 
 
+## Write durability
+
+Writes use buffered persistence by default, restoring the behavior before the synchronous
+journaling change. Explicit bag flush and clean shutdown persist records and indexes;
+a process or machine crash can lose recent writes or require index recovery. Buffered
+mode does not promise atomic crash recovery of individual mutations.
+
+Set the JVM startup option `-Djasdb.syncWrites=true` to force write-ahead journals before
+acknowledging each mutation. This costs synchronous disk I/O on every write. Record and
+index pages are flushed at checkpoints rather than after each document. Existing journals
+are recovered on open in either mode, so switching modes does not ignore pending recovery.
+Keep this setting fixed for the lifetime of the database process.
+
+
 ## License
 This software adheres to the MIT X11 license:
 Copyright (c) 2014 Obera Software
