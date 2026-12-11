@@ -11,6 +11,7 @@ Before editing code, read:
 - [Security Guide](security.md) when a change handles credentials, sessions, grants, cryptography, HTTP input, configuration, file paths, persisted data, or administration.
 - The root [readme](../readme.md) for the public product description and usage examples.
 - The root `pom.xml` and the `pom.xml` of every affected module before adding dependencies or changing build behavior.
+- [Jenkins development releases](jenkins.md) before changing CI or release behavior. Preserve the Orchestrator request parameters, exact-source checks and artifact receipt contract when adding checks to the Jenkinsfile.
 
 Also inspect the tests and neighboring implementation classes in the affected package. JasDB contains legacy and newer conventions; nearby code is useful context, but it does not override these guides or current security practice.
 
