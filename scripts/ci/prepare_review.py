@@ -73,7 +73,7 @@ if __name__ == '__main__':
         raise ValueError('This pipeline only integrates the master branch')
     if os.environ.get('INTEGRATE_REVIEW') == 'true':
         integrate()
-    elif os.environ.get('VERIFY_ONLY') == 'true':
+    elif os.environ.get('VERIFY_ONLY', 'true') == 'true':
         verify_only()
     else:
         prepare(os.environ['DELIVERY_ID'], os.environ['REVIEW_BRANCH'], os.environ['REVIEW_COMMIT'])

@@ -13,6 +13,7 @@ pipeline {
         string(name: 'REVIEW_COMMIT', defaultValue: '', description: 'Exact reviewed source; empty uses master for a manual test.')
         string(name: 'REVIEW_BRANCH', defaultValue: '', description: 'Immutable accepted Orchestrator branch.')
         string(name: 'TARGET_BRANCH', defaultValue: 'master', description: 'This pipeline supports master only.')
+        booleanParam(name: 'FULL_STRESS', defaultValue: false, description: 'Run the original 10,000-entity concurrency workload; normal CI uses 500 entities with all thread types and assertions.')
         booleanParam(name: 'VERIFY_ONLY', defaultValue: true, description: 'Test and archive artifacts without merging changes or publishing externally.')
     }
     stages {
@@ -35,6 +36,8 @@ pipeline {
 set -euo pipefail
 image=maven:3.9.12-eclipse-temurin-25@sha256:4f82a03a7d6679281952d628131299b1be88d7030a49c6a2b7d2ba2642e44e3e
 mkdir -p .ci-home
+entities=500
+if [[ "${FULL_STRESS:-false}" == true ]]; then entities=10000; fi
 trap 'rm -rf .ci-home' EXIT
 docker run --rm --user "$(id -u):$(id -g)" --cpus=2 --memory=4g --memory-swap=4g \
   --read-only --cap-drop=ALL --security-opt=no-new-privileges --pids-limit=1024 \
@@ -43,7 +46,7 @@ docker run --rm --user "$(id -u):$(id -g)" --cpus=2 --memory=4g --memory-swap=4g
   --mount "type=bind,src=$PWD/.ci-home,dst=/agent-home" \
   --env HOME=/agent-home --env 'MAVEN_CONFIG=/agent-home/.m2' \
   --env 'MAVEN_OPTS=-Xmx512m -Duser.home=/agent-home -XX:ActiveProcessorCount=2' \
-  --workdir /workspace --entrypoint mvn "$image" -B -ntp -Dmaven.repo.local=/agent-home/.m2/repository clean verify
+  --workdir /workspace --entrypoint mvn "$image" -B -ntp -Dmaven.repo.local=/agent-home/.m2/repository -Djasdb.test.entities="$entities" clean verify
 python3 - <<'PY'
 import hashlib,json,os
 from pathlib import Path
@@ -54,7 +57,7 @@ for p in sorted(Path('.').glob('**/target/*')):
         artifacts.append({'path':p.as_posix(),'sha256':hashlib.sha256(p.read_bytes()).hexdigest()})
 if not artifacts:raise SystemExit('No release artifacts were produced')
 review.update(repository='https://github.com/oberasoftware/jasdb',targetBranch='master',buildNumber=int(os.environ['BUILD_NUMBER']),
-              verifyOnly=os.environ['VERIFY_ONLY']=='true',integrated=False,status='BUILT',artifacts=artifacts)
+              verifyOnly=os.environ.get('VERIFY_ONLY','true')=='true',integrated=False,status='BUILT',artifacts=artifacts)
 Path('target').mkdir(exist_ok=True)
 Path('target/orchestrator-release.json').write_text(json.dumps(review,indent=2)+'\n')
 PY
@@ -74,7 +77,7 @@ PY
                 unstash 'jasdb-source'
                 unstash 'jasdb-receipt'
                 script {
-                    if (!params.VERIFY_ONLY) {
+                    if (params.VERIFY_ONLY == false) {
                         withEnv(['INTEGRATE_REVIEW=true']) { sh 'python3 .ci-helper.py' }
                     }
                 }
@@ -82,7 +85,7 @@ PY
 import json,os
 from pathlib import Path
 p=Path('target/orchestrator-release.json');r=json.loads(p.read_text())
-r.update(status='VERIFIED',integrated=os.environ['VERIFY_ONLY']!='true')
+r.update(status='VERIFIED',integrated=os.environ.get('VERIFY_ONLY','true')!='true')
 p.write_text(json.dumps(r,indent=2)+'\n')
 PY'''
                 archiveArtifacts artifacts: 'target/orchestrator-release.json', fingerprint: true

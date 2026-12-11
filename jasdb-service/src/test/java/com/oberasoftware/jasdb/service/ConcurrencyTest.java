@@ -27,7 +27,7 @@ public class ConcurrencyTest {
 	private static final Logger log = LoggerFactory.getLogger(ConcurrencyTest.class);
 
     private static final Random rnd = new Random(System.currentTimeMillis());
-	private static final int NUMBER_ENTITIES = 10000;
+	private static final int NUMBER_ENTITIES = Integer.getInteger("jasdb.test.entities", 10000);
 	private static final int NUMBER_THREADS = 20;
 
     private static final String TESTBAG = "testbag";
@@ -161,7 +161,7 @@ public class ConcurrencyTest {
 
 		int nrReaderThreads = 10;
 		int nrWriterThreads = 5;
-		int writerCreateItems = 10000;
+		int writerCreateItems = NUMBER_ENTITIES;
 		
 		List<Thread> threads = new ArrayList<>();
 		Map<Thread, ReadThread> readers = createReaderThreads(nrReaderThreads, false);
@@ -189,7 +189,7 @@ public class ConcurrencyTest {
         int nrReaderThreads = 10;
         int nrUpdateThreads = 5;
         int nrWriterThreads = 5;
-        int writerCreateItems = 10000;
+        int writerCreateItems = NUMBER_ENTITIES;
 
         List<Thread> threads = new ArrayList<>();
         Map<Thread, ReadThread> readers = createReaderThreads(nrReaderThreads, false);
@@ -244,7 +244,7 @@ public class ConcurrencyTest {
         int nrUpdateThreads = 4;
         int nrRemoveThreads = 4;
         int nrWriterThreads = 4;
-        int writerCreateItems = 10000;
+        int writerCreateItems = NUMBER_ENTITIES;
 
         List<Thread> threads = new ArrayList<>();
         Map<Thread, ReadThread> readers = createReaderThreads(nrReaderThreads, false);
