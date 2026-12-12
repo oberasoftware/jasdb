@@ -3,7 +3,7 @@ package com.oberasoftware.jasdb.acl;
 import com.oberasoftware.jasdb.engine.StorageService;
 import com.oberasoftware.jasdb.engine.metadata.Constants;
 import com.oberasoftware.jasdb.api.engine.Configuration;
-import com.oberasoftware.jasdb.core.SimpleEntity;
+import com.oberasoftware.jasdb.api.session.Entity;
 import com.oberasoftware.jasdb.api.security.AccessMode;
 import com.oberasoftware.jasdb.api.security.UserManager;
 import com.oberasoftware.jasdb.core.context.RequestContext;
@@ -13,8 +13,6 @@ import jakarta.annotation.PostConstruct;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -25,7 +23,6 @@ import org.springframework.stereotype.Component;
 @Aspect
 @Component
 public class AuthorizationServiceWrapper {
-    private static final Logger LOG = LoggerFactory.getLogger(AuthorizationServiceWrapper.class);
 
     private static final String SECURITY_CONFIG = "/jasdb/Security";
 
@@ -46,13 +43,9 @@ public class AuthorizationServiceWrapper {
     }
 
     @Around("execution(* com.oberasoftware.jasdb.engine.StorageService.insertEntity(..)) && args(context, entity) && target(storageService)")
-    public void insertEntity(ProceedingJoinPoint jp, RequestContext context, SimpleEntity entity, StorageService storageService) throws Throwable {
+    public void insertEntity(ProceedingJoinPoint jp, RequestContext context, Entity entity, StorageService storageService) throws Throwable {
         if(securityEnabled) {
-            LOG.debug("Insert aspect invoked with context: {}", context);
-
             userManager.authorize(context.getUserSession(), getObjectName(storageService), AccessMode.WRITE);
-
-            LOG.debug("Authorization done on insert of: {}, proceeding for context: {}", entity, context);
         }
 
         jp.proceed();
@@ -63,13 +56,9 @@ public class AuthorizationServiceWrapper {
     }
 
     @Around("execution(* com.oberasoftware.jasdb.engine.StorageService.removeEntity(..)) && args(context, entity) && target(storageService)")
-    public void removeEntity(ProceedingJoinPoint jp, RequestContext context, SimpleEntity entity, StorageService storageService) throws Throwable {
+    public void removeEntity(ProceedingJoinPoint jp, RequestContext context, Entity entity, StorageService storageService) throws Throwable {
         if(securityEnabled) {
-            LOG.debug("Remove aspect invoked with context: {}", context);
-
             userManager.authorize(context.getUserSession(), getObjectName(storageService), AccessMode.DELETE);
-
-            LOG.debug("Authorization done on remove of: {}, proceeding for context: {}", entity, context);
         }
 
         jp.proceed();
@@ -78,24 +67,17 @@ public class AuthorizationServiceWrapper {
     @Around("execution(* com.oberasoftware.jasdb.engine.StorageService.removeEntity(..)) && args(context, internalId) && target(storageService)")
     public void removeEntity(ProceedingJoinPoint jp, RequestContext context, String internalId, StorageService storageService) throws Throwable {
         if(securityEnabled) {
-            LOG.debug("Remove aspect invoked with context: {}", context);
-
             userManager.authorize(context.getUserSession(), getObjectName(storageService), AccessMode.DELETE);
-
-            LOG.debug("Authorization done on remove of: {}, proceeding for context: {}", internalId, context);
         }
 
         jp.proceed();
     }
 
-    @Around("execution(* com.oberasoftware.jasdb.engine.StorageService.updateEntity(..)) && args(context, entity) && target(storageService)")
-    public void updateEntity(ProceedingJoinPoint jp, RequestContext context, SimpleEntity entity, StorageService storageService) throws Throwable {
+    @Around("(execution(* com.oberasoftware.jasdb.engine.StorageService.updateEntity(..))"
+            + " || execution(* com.oberasoftware.jasdb.engine.StorageService.persistEntity(..))) && args(context, entity) && target(storageService)")
+    public void updateEntity(ProceedingJoinPoint jp, RequestContext context, Entity entity, StorageService storageService) throws Throwable {
         if(securityEnabled) {
-            LOG.debug("Update aspect invoked with context: {}", context);
-
             userManager.authorize(context.getUserSession(), getObjectName(storageService), AccessMode.UPDATE);
-
-            LOG.debug("Authorization done on update of: {}, proceeding for context: {}", entity, context);
         }
 
         jp.proceed();
@@ -117,16 +99,14 @@ public class AuthorizationServiceWrapper {
     }
 
 
-    @Around("execution(* com.oberasoftware.jasdb.engine.StorageService.removeEntity(..)) && args(context) && target(storageService)")
+    @Around("execution(* com.oberasoftware.jasdb.engine.StorageService.search(..)) && args(context,..) && target(storageService)")
     public Object search(ProceedingJoinPoint jp, RequestContext context, StorageService storageService) throws Throwable {
         return doReadCheck(context, storageService, jp);
     }
 
     private Object doReadCheck(RequestContext requestContext, StorageService storageService, ProceedingJoinPoint jp) throws Throwable {
         if(securityEnabled) {
-            LOG.debug("Read aspect invoked with context: {}", requestContext);
             userManager.authorize(requestContext.getUserSession(), getObjectName(storageService), AccessMode.READ);
-            LOG.debug("Authorization done on find operation, proceeding for context: {}", requestContext);
         }
 
         return jp.proceed();

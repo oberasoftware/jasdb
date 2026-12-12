@@ -31,7 +31,7 @@ $(document).ready(function() {
             let message = data.responseJSON.message;
             console.log("Failed to post entity, error code: " + statusCode + " and message: " + message);
 
-            $("#errorMessage").html(message);
+            $("#errorMessage").text(message);
             $("#messageModal").modal('show');
         });
     })

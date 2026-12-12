@@ -20,8 +20,6 @@ import nl.renarj.jasdb.api.DBConnectorSession;
 import nl.renarj.jasdb.remote.RemoteConnectorFactory;
 import nl.renarj.jasdb.remote.RemotingContext;
 import nl.renarj.jasdb.remote.TokenConnector;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.lang.management.ManagementFactory;
 import java.util.HashMap;
@@ -31,7 +29,6 @@ import java.util.Map;
  * @author  Renze de Vries
  */
 public class RestDBSession extends DBConnectorSession {
-    private static final Logger LOG = LoggerFactory.getLogger(RestDBSession.class);
     private static final String clientId = ManagementFactory.getRuntimeMXBean().getName().replace(".", "_");
 
     private RemotingContext context;
@@ -62,7 +59,6 @@ public class RestDBSession extends DBConnectorSession {
             if(StringUtils.stringNotEmpty(session.getAccessToken()) && StringUtils.stringNotEmpty(session.getSessionId())) {
                 context = new RemotingContext(true);
                 context.setUserSession(session);
-                LOG.debug("Token: {} session: {}", session.getAccessToken(), session.getSessionId());
             } else {
                 throw new JasDBSecurityException("Unable to obtain access token to service");
             }

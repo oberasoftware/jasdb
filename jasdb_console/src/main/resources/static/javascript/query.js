@@ -29,7 +29,6 @@ $(document).ready(function() {
         let jsonData = edBtn.attr('json');
         let bag = edBtn.attr("bag");
         let instance = edBtn.attr("instance");
-        console.log("Starting to show edit dialog, data: " + jsonData + " on bag: " + bag + " on instance: " + instance);
 
         let saveBtn = $("#saveBtn");
         saveBtn.attr("bag", bag);
@@ -44,7 +43,6 @@ $(document).ready(function() {
         let bag = saveBtn.attr("bag");
         let instance = saveBtn.attr("instance");
         let jsonData = $("#dataEntity").val();
-        console.log("Updating Entity, data: " + jsonData + " on bag: " + bag + " on instance: " + instance);
 
         $.ajax({url: "/Instances(" + instance + ")/Bags(" + bag + ")/Entities", type: "PUT", data: jsonData, dataType: "json", contentType: "application/json; charset=utf-8", success: function() {
                 console.log("Posted Updated Entity successfully");
@@ -58,7 +56,7 @@ $(document).ready(function() {
             let message = data.responseJSON.message;
             console.log("Failed to post entity, error code: " + statusCode + " and message: " + message);
 
-            $("#errorMessage").html(message);
+            $("#errorMessage").text(message);
             $("#messageModal").modal('show');
         });
     });
@@ -106,12 +104,12 @@ function doQuery(instance, bag) {
             let docId = $(this).attr("docId");
             console.log("Deleting doc: " + docId);
 
-            let docData = $("#" + docId);
+            let docData = $(document.getElementById(docId));
 
             let bag = docData.attr("bag");
             let instance = docData.attr("instance");
 
-            $("#deleteMessage").html("Are you sure you want to delete entity with id: '" + docId + "' ?");
+            $("#deleteMessage").text("Are you sure you want to delete entity with id: '" + docId + "' ?");
             let btn = $("#confirmDeleteMessageBtn");
             btn.attr("docId", docId);
             btn.attr("bag", bag);
@@ -138,14 +136,14 @@ function doQuery(instance, bag) {
                 let message = data.responseJSON.message;
                 console.log("Failed to Remove entity, error code: " + statusCode + " and message: " + message);
 
-                $("#errorMessage").html(message);
+                $("#errorMessage").text(message);
                 $("#messageModal").modal('show');
             });
         })
         $(".editEntity").click(function(event) {
             let docId = $(this).attr("docId");
             console.log("Edit doc: " + docId);
-            let docData = $("#" + docId);
+            let docData = $(document.getElementById(docId));
 
             let bag = docData.attr("bag");
             let instance = docData.attr("instance");

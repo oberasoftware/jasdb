@@ -1,16 +1,5 @@
 #!/bin/sh
+set -eu
 
-if [ ! -e "${JAVA_HOME}" ]; then
-  echo "Unable to stop JASDB, JAVA_HOME must be set"
-  exit 1
-fi
-
-for i in `ls ./lib/*.jar`
-do
-  DB_CLASSPATH=${DB_CLASSPATH}:${i}
-done
-
-DB_CLASSPATH=${DB_CLASSPATH}:./configuration/
-
-${JAVA_HOME}/bin/java -cp ".:${DB_CLASSPATH}" -Xmx1024m nl.renarj.jasdb.JasDBMain --stop
-
+distribution=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec "${JAVA_HOME:?JAVA_HOME must be set}/bin/java" -cp "$distribution/configuration:$distribution/lib/*" com.oberasoftware.jasdb.service.JasDBMain --stop

@@ -1,29 +1,21 @@
-FROM eclipse-temurin:25.0.2_10-jre-noble
+FROM eclipse-temurin:25.0.5.1_2-jdk-noble AS unpack
+WORKDIR /distribution
+COPY jasdb_assembly/target/jasdb_*.zip /tmp/jasdb.zip
+RUN jar xf /tmp/jasdb.zip \
+    && mv jasdb_* /jasdb \
+    && test -f /jasdb/lib/jasdb-service.jar \
+    && test -f /jasdb/configuration/jasdb.xml \
+    && chmod +x /jasdb/*.sh
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends unzip \
-    && rm -rf /var/lib/apt/lists/*
-
-COPY jasdb_assembly/target/*.zip /
-RUN unzip jasdb*.zip
-RUN rm *.zip
-RUN mv jasdb* /jasdb
-RUN chmod +x /jasdb/*.sh
-
-ENV JASDB_HOME=/jasdb-data
-ENV JAVA_HOME=/opt/java/openjdk
-
-WORKDIR /jasdb
-CMD ["/opt/java/openjdk/bin/java", \
-    "-Dcom.sun.management.jmxremote.port=9999", \
-    "-Dcom.sun.management.jmxremote.ssl=false", \
-    "-Dcom.sun.management.jmxremote.authenticate=false", \
-    "-Xmx1024m", \
-    "-cp", \
-    "/jasdb/lib/*:/jasdb/configuration/", \
-    "com.oberasoftware.jasdb.service.JasDBMain"]
-
-VOLUME /jasdb-data
-
-EXPOSE 7050
+FROM eclipse-temurin:25.0.5.1_2-jre-noble
 LABEL org.opencontainers.image.authors="Renze de Vries"
+ENV JASDB_HOME=/jasdb-data
+RUN groupadd --gid 10001 jasdb \
+    && useradd --uid 10001 --gid jasdb --no-create-home --home-dir /jasdb-data jasdb \
+    && install -d -o jasdb -g jasdb /jasdb-data
+WORKDIR /jasdb
+COPY --from=unpack /jasdb/ ./
+USER 10001:10001
+VOLUME ["/jasdb-data"]
+EXPOSE 7050
+CMD ["java", "-Xmx1024m", "-cp", "/jasdb/configuration/:/jasdb/lib/*", "com.oberasoftware.jasdb.service.JasDBMain"]

@@ -24,24 +24,21 @@ Javadoc: http://www.oberasoftware.com/api/
 ## Quick Installation via Docker
 We have a docker container available that allows you to very quickly get a running JasDB installation.
 
-In order to run a standard docker container:
-```
-docker run -d -p 7050:7050 renarj/jasdb:2.0
+To run the published image locally, use `docker run --rm -p 127.0.0.1:7050:7050 renarj/jasdb:2.0`.
+
+To build the image from this checkout, use JDK 25 and Maven 3.9 or later.
+
+```sh
+mvn -pl jasdb_assembly -am clean package
+docker build --pull -t jasdb:local .
+docker run --rm -p 127.0.0.1:7050:7050 -v jasdb-data:/jasdb-data jasdb:local
 ```
 
-We however recommend running the jasdb data directory in a separate volume, for example take the following to attach to a host volume
-```
-docker run -v /Users/devuser/dev/docker/volumes/jasdb-data:/jasdb-data -p 7050:7050 renarj/jasdb:2.0
-```
+The packaged configuration enables HTTP on port 7050 with authentication disabled. The command above limits access to the local machine. The image runs as UID and GID 10001. A host bind mount at `/jasdb-data` must be writable by that identity. Stop the container with `docker stop` to allow the database to close its files.
 
-Enable the Console, the Console by default is disabled, in order to enable add the following Environment Variable
-```CONSOLE_ENABLED=true```
+To enable the console, add `-e CONSOLE_ENABLED=true` to the run command.
 
-With the rest of the docker command, please consider using a separate Data volume:
-```
-docker run -d -p 7050:7050 -e CONSOLE_ENABLED=true renarj/jasdb:2.0
-```
-
+For authenticated REST, enable `<Security Enabled="true"/>` in `jasdb.xml`, mount that configuration at `/jasdb/configuration/jasdb.xml`, and configure HTTPS using Spring Boot's `server.ssl` settings. On the first startup of a secured store, set `JASDB_BOOTSTRAP_PASSWORD_FILE` to a mounted, readable secret file. JasDB uses the first line as the password for the loopback-only `admin` account. Existing stores keep their credentials. Keep passwords and TLS keys outside the build context.
 
 ## Running from Command Line
 1. Install JasDB by unzipping the download from the Release page
@@ -149,9 +146,19 @@ For more information:
 * JavaDoc API: http://oberasoftware.github.io/jasdb/apidocs/
 
 ## For Developers: Build the latest Dev Branch
-In order to run JasDB the latest Dev branch, please build a local copy for now using in the root of the repository
-```make clean install```
+Build, run the Maven reactor tests, and generate the combined Java coverage report with JDK 25.
 
+```sh
+mvn -Pcoverage clean install
+```
+
+Open `testing/jasdb-coverage/target/site/jacoco-aggregate/index.html` for line and branch coverage, including code exercised by integration tests. Jenkins checks the aggregate report for zero missed production lines and branches and runs the remaining checks even when coverage falls short. To scan the installed reactor dependencies against published advisories, use the following command.
+
+```sh
+mvn org.owasp:dependency-check-maven:13.0.0:aggregate -DfailBuildOnCVSS=7
+```
+
+The HTML scan report is written under `target/`. For console development, run `npm ci` and `npm test` from `jasdb_console` with Node.js 22 or later. Run `npm run watch` there to copy resource changes into `target/classes`.
 
 ## License
 This software adheres to the MIT X11 license:

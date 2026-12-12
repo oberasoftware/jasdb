@@ -1,8 +1,9 @@
 {
-  "devDependencies": {
-    "gulp-watch": "^5.0.1"
-  },
-  "dependencies": {
-    "gulp": "^4.0.2"
+  "name": "jasdb-console-tools",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "watch": "node watch-resources.js",
+    "test": "node --test"
   }
 }
