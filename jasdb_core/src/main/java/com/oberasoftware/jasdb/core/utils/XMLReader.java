@@ -2,11 +2,11 @@ package com.oberasoftware.jasdb.core.utils;
 
 import com.oberasoftware.jasdb.api.exceptions.ConfigurationNotFoundException;
 import com.oberasoftware.jasdb.api.exceptions.CoreConfigException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.w3c.dom.Document;
 import org.xml.sax.SAXException;
+import org.xml.sax.helpers.DefaultHandler;
 
+import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
@@ -15,32 +15,24 @@ import java.io.InputStream;
 import java.net.URL;
 
 public class XMLReader {
-	private static final Logger LOG = LoggerFactory.getLogger(XMLReader.class);
-	
-	public static Document getDocument(String configFile) throws CoreConfigException {
-		URL resourceUrl = Thread.currentThread().getContextClassLoader().getResource(configFile);
-        
-		if(resourceUrl != null) {
-            LOG.debug("Reading XML file: " + resourceUrl.toString());
-            return parseDocument(resourceUrl);
-		} else {
-			throw new ConfigurationNotFoundException("Unable to load configuration, could not be found on classpath");
-		}
-	}
+    public static Document getDocument(String configFile) throws CoreConfigException {
+        URL resource = Thread.currentThread().getContextClassLoader().getResource(configFile);
+        if (resource == null) {
+            throw new ConfigurationNotFoundException("Unable to find configuration on classpath");
+        }
 
-	private static Document parseDocument(URL resourceUrl) throws CoreConfigException {
-		try {
-            InputStream inputSource = resourceUrl.openStream();
-            DocumentBuilderFactory documentBuilderFactory = DocumentBuilderFactory.newInstance();
-            DocumentBuilder documentBuilder = documentBuilderFactory.newDocumentBuilder();
-
-            return documentBuilder.parse(inputSource);
-		} catch(ParserConfigurationException e) {
-			throw new CoreConfigException("No XML Parser was provided", e);
-		} catch (SAXException e) {
-			throw new CoreConfigException("Unable to parse the XML document", e);
-		} catch (IOException e) {
-			throw new CoreConfigException("Unable to read input source document", e);
-		}
-	}
+        try (InputStream input = resource.openStream()) {
+            DocumentBuilderFactory factory = DocumentBuilderFactory.newDefaultInstance();
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+            factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+            DocumentBuilder builder = factory.newDocumentBuilder();
+            builder.setErrorHandler(new DefaultHandler());
+            return builder.parse(input);
+        } catch (ParserConfigurationException | SAXException e) {
+            throw new CoreConfigException("Unable to parse the XML configuration", e);
+        } catch (IOException e) {
+            throw new CoreConfigException("Unable to read the XML configuration", e);
+        }
+    }
 }

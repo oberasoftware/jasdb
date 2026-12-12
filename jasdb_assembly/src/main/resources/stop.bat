@@ -15,6 +15,6 @@ if not defined JAVA_HOME (
 :START
 set DBCLASSPATH=%DBCLASSPATH%;./configuration/
 
-"%JAVA_HOME%/bin/java" -cp %DBCLASSPATH% nl.renarj.jasdb.JasDBMain --stop
+"%JAVA_HOME%/bin/java" -cp %DBCLASSPATH% com.oberasoftware.jasdb.service.JasDBMain --stop
 
 :END

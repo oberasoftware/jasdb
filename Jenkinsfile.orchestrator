@@ -21,6 +21,7 @@ pipeline {
             steps {
                 deleteDir()
                 checkout scm
+                stash name: 'ci-checks', includes: 'scripts/ci/check-build.sh,testing/jasdb-coverage/check.py'
                 sh 'python3 -B -m unittest discover -s scripts/tests -v'
                 sh 'cp scripts/ci/prepare_review.py .ci-helper.py; python3 .ci-helper.py'
                 stash name: 'jasdb-source', includes: '**/*', excludes: '**/target/**,.ci-home/**', useDefaultExcludes: false
@@ -31,21 +32,11 @@ pipeline {
             agent { label 'finance-build' }
             steps {
                 deleteDir()
-                unstash 'jasdb-source'
-                sh '''#!/bin/bash
-set -euo pipefail
-image=maven:3.9.12-eclipse-temurin-25@sha256:4f82a03a7d6679281952d628131299b1be88d7030a49c6a2b7d2ba2642e44e3e
-mkdir -p .ci-home
-trap 'rm -rf .ci-home' EXIT
-docker run --rm --user "$(id -u):$(id -g)" --cpus=2 --memory=4g --memory-swap=4g \
-  --read-only --cap-drop=ALL --security-opt=no-new-privileges --pids-limit=1024 \
-  --tmpfs /tmp:rw,nosuid,nodev,size=512m --mount "type=bind,src=$PWD,dst=/workspace" \
-  --mount "type=bind,src=$PWD/.git,dst=/workspace/.git,readonly" \
-  --mount "type=bind,src=$PWD/.ci-home,dst=/agent-home" \
-  --env HOME=/agent-home --env 'MAVEN_CONFIG=/agent-home/.m2' \
-  --env 'MAVEN_OPTS=-Xmx512m -Duser.home=/agent-home -XX:ActiveProcessorCount=2' \
-  --workdir /workspace --entrypoint mvn "$image" -B -ntp -Dmaven.repo.local=/agent-home/.m2/repository clean verify
-python3 - <<'PY'
+                dir('ci-checks') { unstash 'ci-checks' }
+                dir('source') {
+                    unstash 'jasdb-source'
+                    sh 'bash ../ci-checks/scripts/ci/check-build.sh'
+                    sh '''python3 - <<'PY'
 import hashlib,json,os
 from pathlib import Path
 review=json.loads(Path('.ci-review.json').read_text())
@@ -60,11 +51,17 @@ Path('target').mkdir(exist_ok=True)
 Path('target/orchestrator-release.json').write_text(json.dumps(review,indent=2)+chr(10))
 PY
 '''
-                stash name: 'jasdb-receipt', includes: 'target/orchestrator-release.json'
-                archiveArtifacts artifacts: '**/target/*.jar,**/target/*.zip', fingerprint: true
+                    stash name: 'jasdb-receipt', includes: 'target/orchestrator-release.json'
+                    archiveArtifacts artifacts: '**/target/*.jar,**/target/*.zip', fingerprint: true
+                }
             }
             post {
-                always { junit allowEmptyResults: false, testResults: '**/target/surefire-reports/*.xml' }
+                always {
+                    dir('source') {
+                        archiveArtifacts artifacts: 'testing/jasdb-coverage/target/site/jacoco-aggregate/**,target/dependency-check-report.html', allowEmptyArchive: true
+                        junit allowEmptyResults: false, testResults: '**/target/surefire-reports/*.xml'
+                    }
+                }
                 cleanup { deleteDir() }
             }
         }

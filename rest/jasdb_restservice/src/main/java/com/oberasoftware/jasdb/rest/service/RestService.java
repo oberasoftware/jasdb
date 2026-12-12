@@ -22,9 +22,6 @@ import java.util.Map;
 public class RestService implements RemoteService, WebServerFactoryCustomizer<ConfigurableWebServerFactory> {
     private static final Logger LOG = LoggerFactory.getLogger(RestService.class);
 
-    private static final String REST_CONFIG_PATH = "/jasdb/Services/Remote[@service='rest']";
-    private static final String REST_OAUTH_ENABLED = "oauth";
-    private static final boolean DEFAULT_OAUTH = false;
     private static final int DEFAULT_PORT = 7050;
 
     private ServiceInformation serviceInformation;
@@ -44,14 +41,14 @@ public class RestService implements RemoteService, WebServerFactoryCustomizer<Co
     public void init() throws ConfigurationException {
         Configuration configuration = configurationLoader.getConfiguration();
 
-        Configuration restConfiguration = configuration.getChildConfiguration(REST_CONFIG_PATH);
-        LOG.info("Rest service is enabled, configuring");
-        if(restConfiguration != null) {
-            oauthEnabled = restConfiguration.getAttribute(REST_OAUTH_ENABLED, DEFAULT_OAUTH);
-        }
+        oauthEnabled = RestConfigurationLoader.requiresAuthentication(configuration);
         portNr = getRestPort(configurationLoader);
 
         loadNodeData();
+    }
+
+    public boolean isOauthEnabled() {
+        return oauthEnabled;
     }
 
     @Override
@@ -66,7 +63,7 @@ public class RestService implements RemoteService, WebServerFactoryCustomizer<Co
         try {
             LOG.info("Determining port");
             Configuration dbConfig = configurationLoader.getConfiguration();
-            Configuration restConfig = dbConfig.getChildConfiguration("/jasdb/Services/Remote[@service='rest']");
+            Configuration restConfig = dbConfig.getChildConfiguration(RestConfigurationLoader.REST_CONFIG_PATH);
 
             if(restConfig != null) {
                 return restConfig.getAttribute("port", DEFAULT_PORT);

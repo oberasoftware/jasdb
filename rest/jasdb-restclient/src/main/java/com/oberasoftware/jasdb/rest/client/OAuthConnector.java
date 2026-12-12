@@ -1,6 +1,7 @@
 package com.oberasoftware.jasdb.rest.client;
 
-import com.google.common.collect.Maps;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import com.oberasoftware.jasdb.api.exceptions.ConfigurationException;
 import com.oberasoftware.jasdb.api.exceptions.RestException;
 import com.oberasoftware.jasdb.api.model.NodeInformation;
@@ -24,10 +25,10 @@ public class OAuthConnector extends RemoteRestConnector implements TokenConnecto
 
     @Override
     public UserSession loadSession(String userName, String password) throws RemoteException {
-        Map<String, String> parameters = Maps.newHashMap();
-        parameters.put("client_id", userName);
-        parameters.put("client_secret", password);
-        ClientResponse response = doRequest(new RemotingContext(true), "token", parameters, "", REQUEST_MODE.POST);
+        String form = "client_id=" + URLEncoder.encode(userName, StandardCharsets.UTF_8)
+                + "&client_secret=" + URLEncoder.encode(password, StandardCharsets.UTF_8);
+        ClientResponse response = doInternalRequest(new RemotingContext(true), "token", Map.of(), form.getBytes(StandardCharsets.UTF_8),
+                REQUEST_MODE.POST, "application/x-www-form-urlencoded");
         try {
             OauthToken token = new JsonRestResponseHandler().deserialize(OauthToken.class, response.getEntityInputStream());
 

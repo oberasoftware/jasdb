@@ -10,6 +10,8 @@ Connection checks set `VERIFY_ONLY=true`, build the exact requested ancestor of 
 
 The main job supports authenticated `POST /job/jasdb-development/build` with no form data. Orchestrator uses `POST /job/jasdb-development-orchestrator/buildWithParameters`. Jenkins API tokens are preferred; password-authenticated requests also need the session's CSRF crumb. Job configuration retains the existing SCM and scoped account permissions.
 
+Both jobs run the console tests and npm audit in Node.js 22, then install the full Java reactor with the coverage profile in the Java 25 container. They check the aggregate JaCoCo report for zero missed lines and branches, run OWASP Dependency-Check with a failure threshold of CVSS 7, and build the Docker image from the resulting distribution. The smoke test calls `/Instances` on loopback and checks the container UID and data-directory access. Coverage or scan failures still allow the smoke test to run. The jobs archive available coverage and scan reports, and a failed check blocks verification and integration.
+
 `target/orchestrator-release.json` binds the request, reviewed commit, tested/integrated commit, target branch, build number and SHA-256 artifact hashes. It is archived only after successful integration (or a successful verification-only build). A green job without this matching receipt is insufficient to complete an Orchestrator delivery. Keep publication/deployment additions inside this pipeline and report them accurately in its evidence.
 
 ## Implementation log

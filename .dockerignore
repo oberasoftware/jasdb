@@ -1,0 +1,6 @@
+*
+!jasdb_assembly/
+jasdb_assembly/*
+!jasdb_assembly/target/
+jasdb_assembly/target/*
+!jasdb_assembly/target/jasdb_*.zip

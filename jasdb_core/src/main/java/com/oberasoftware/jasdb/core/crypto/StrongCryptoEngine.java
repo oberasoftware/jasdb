@@ -2,12 +2,9 @@ package com.oberasoftware.jasdb.core.crypto;
 
 import com.oberasoftware.jasdb.api.security.CryptoEngine;
 import org.springframework.security.crypto.bcrypt.BCrypt;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.codec.Hex;
 import org.springframework.security.crypto.encrypt.BytesEncryptor;
 import org.springframework.security.crypto.encrypt.Encryptors;
-import org.springframework.security.crypto.keygen.KeyGenerators;
-import org.springframework.security.crypto.password.StandardPasswordEncoder;
 
 import java.nio.charset.Charset;
 

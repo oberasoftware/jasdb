@@ -17,7 +17,7 @@ Also inspect the tests and neighboring implementation classes in the affected pa
 
 ## Repository Overview
 
-JasDB is a Java 25, Maven-based, multi-module document database. It can run embedded in a Java application or expose remote access through its REST service. The parent build currently uses Spring Boot 4.1.1, JUnit 4, Mockito, and SLF4J.
+JasDB is a Java 25, Maven-based, multi-module document database. It can run embedded in a Java application or expose remote access through its REST service. The parent build currently uses Spring Boot 4.1.3, JUnit 4, Mockito, and SLF4J.
 
 The principal modules are:
 

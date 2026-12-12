@@ -17,16 +17,19 @@ import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.util.List;
 
 /**
  * @author Renze de Vries
  */
 @Component
-@Scope("prototype")
 public class LocalCredentialsProvider implements CredentialsProvider {
     private static final Logger LOG = LoggerFactory.getLogger(LocalCredentialsProvider.class);
 
@@ -51,10 +54,22 @@ public class LocalCredentialsProvider implements CredentialsProvider {
         CryptoEngine cryptoEngine = CryptoFactory.getEngine();
         String salt = cryptoEngine.generateSalt();
         String contentKey = cryptoEngine.generateSalt();
-        String encryptedContentKey = cryptoEngine.encrypt(salt, "", contentKey);
+        String passwordFile = System.getProperty("jasdb.bootstrap-password-file", System.getenv("JASDB_BOOTSTRAP_PASSWORD_FILE"));
+        if (passwordFile == null || passwordFile.isBlank()) {
+            throw new JasDBSecurityException("A bootstrap password file is required for a new secured database");
+        }
+        String password;
+        try (var reader = Files.newBufferedReader(Path.of(passwordFile))) {
+            password = reader.readLine();
+        } catch (IOException e) {
+            throw new JasDBSecurityException("Unable to read bootstrap password file", e);
+        }
+        if (password == null || password.isBlank()) {
+            throw new JasDBSecurityException("Bootstrap password is empty");
+        }
+        String encryptedContentKey = cryptoEngine.encrypt(salt, password, contentKey);
 
-        User user = new UserMeta("admin", "localhost", encryptedContentKey, salt, cryptoEngine.hash(salt, ""), cryptoEngine.getDescriptor());
-        userMetadataProvider.addUser(user);
+        User user = new UserMeta("admin", "localhost", encryptedContentKey, salt, cryptoEngine.hash(salt, password), cryptoEngine.getDescriptor());
 
         Grant grant = new GrantMeta("admin", AccessMode.ADMIN);
         GrantObjectMeta grantsMeta = new GrantObjectMeta(Constants.OBJECT_SEPARATOR, grant);
@@ -62,20 +77,30 @@ public class LocalCredentialsProvider implements CredentialsProvider {
 
         String encryptedGrants = cryptoEngine.encrypt(salt, contentKey, unencryptedGrants);
         EncryptedGrants grants = new EncryptedGrants(grantsMeta.getObjectName(), encryptedGrants, salt, cryptoEngine.getDescriptor());
+        // Writing the user last allows an interrupted first startup to retry the bootstrap.
         grantMetadataProvider.persistGrant(grants);
+        userMetadataProvider.addUser(user);
     }
 
     @Override
     public User getUser(String userName, String sourceHost, String password) throws JasDBStorageException {
         User user = userMetadataProvider.getUser(userName);
-        LOG.debug("Expected host: {} actual: {}", user.getHost(), sourceHost);
         CryptoEngine cryptoEngine = CryptoFactory.getEngine(user.getEncryptionEngine());
-        if(user.getPasswordHash().equals(cryptoEngine.hash(user.getPasswordSalt(), password)) && (user.getHost().equals("*") || user.getHost().equals(sourceHost))) {
-            LOG.debug("User: {} has been authenticated", user);
+        String providedHash = cryptoEngine.hash(user.getPasswordSalt(), password);
+        boolean matches = MessageDigest.isEqual(user.getPasswordHash().getBytes(StandardCharsets.UTF_8), providedHash.getBytes(StandardCharsets.UTF_8));
+        if (matches && hostMatches(user.getHost(), sourceHost)) {
+            LOG.debug("Authenticated user={}", userName);
             return user;
         } else {
             throw new JasDBSecurityException("Could not authenticate, invalid credentials");
         }
+    }
+
+    private boolean hostMatches(String allowed, String actual) {
+        if (allowed.equals("*") || allowed.equals(actual)) {
+            return true;
+        }
+        return allowed.equals("localhost") && ("127.0.0.1".equals(actual) || "::1".equals(actual) || "0:0:0:0:0:0:0:1".equals(actual));
     }
 
     @Override
