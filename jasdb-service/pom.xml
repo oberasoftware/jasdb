@@ -11,7 +11,11 @@
 
 	<name>jasdb-service</name>
 
-	<dependencies>
+    <dependencies>
+        <dependency>
+            <groupId>com.oberasoftware</groupId>
+            <artifactId>jasdb_acl</artifactId>
+        </dependency>
         <dependency>
             <groupId>com.oberasoftware</groupId>
             <artifactId>jasdb_transwriter</artifactId>
@@ -56,7 +60,7 @@
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-surefire-plugin</artifactId>
 				<configuration>
-					<argLine>${mockito.javaagent.argLine} -Xmx256m</argLine>
+					<argLine>@{coverageArgLine} ${mockito.javaagent.argLine} -Xmx256m</argLine>
 				</configuration>
 			</plugin>
 		</plugins>

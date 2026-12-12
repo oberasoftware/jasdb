@@ -1,5 +1,7 @@
 package com.oberasoftware.jasdb.acl;
 
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.oberasoftware.jasdb.api.security.AccessMode;
 import com.oberasoftware.jasdb.api.security.SessionManager;
 import com.oberasoftware.jasdb.api.security.UserManager;
@@ -11,22 +13,23 @@ import com.oberasoftware.jasdb.core.crypto.CryptoFactory;
 import com.oberasoftware.jasdb.api.exceptions.JasDBStorageException;
 import com.oberasoftware.jasdb.core.security.UserSessionImpl;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * @author Renze de Vries
  */
 @Component
-@Scope("prototype")
 public class SessionManagerImpl implements SessionManager {
-    private Map<String, SecureUserSession> secureUserSessionMap = new ConcurrentHashMap<>();
+    public static final Duration SESSION_LIFETIME = Duration.ofHours(1);
+
+    private final Cache<String, SecureUserSession> sessions = CacheBuilder.newBuilder()
+            .expireAfterWrite(SESSION_LIFETIME)
+            .build();
 
     @Autowired
     private UserManager userManager;
@@ -47,28 +50,28 @@ public class SessionManagerImpl implements SessionManager {
         UserSession session = new UserSessionImpl(sessionId, token, encryptedContentKey, user);
         userManager.authorize(session, "/", AccessMode.CONNECT);
 
-        secureUserSessionMap.put(sessionId, new SecureUserSession(session));
+        sessions.put(sessionId, new SecureUserSession(session));
 
         return session;
     }
 
     @Override
     public boolean sessionValid(String sessionId) throws JasDBStorageException {
-        return secureUserSessionMap.containsKey(sessionId);
+        return sessions.getIfPresent(sessionId) != null;
     }
 
     @Override
     public List<UserSession> getActiveSessions() throws JasDBStorageException {
-        return new ArrayList<UserSession>(secureUserSessionMap.values());
+        return new ArrayList<UserSession>(sessions.asMap().values());
     }
 
     @Override
     public void endSession(String sessionId) throws JasDBStorageException {
-        secureUserSessionMap.remove(sessionId);
+        sessions.invalidate(sessionId);
     }
 
     @Override
     public UserSession getSession(String sessionId) throws JasDBStorageException {
-        return secureUserSessionMap.get(sessionId);
+        return sessions.getIfPresent(sessionId);
     }
 }

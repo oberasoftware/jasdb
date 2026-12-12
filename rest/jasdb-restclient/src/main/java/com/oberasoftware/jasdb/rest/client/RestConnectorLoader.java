@@ -40,7 +40,8 @@ public class RestConnectorLoader implements ConnectorLoader {
     @Override
     public String getCachingKey(NodeInformation nodeInformation, Class<? extends RemoteConnector> operationInterface) {
         Map<String, String> props = nodeInformation.getServiceInformation("rest").getNodeProperties();
-        return nodeInformation.getInstanceId() + props.get(RemoteRestConnector.CONNECTION_HOST_PROPERTY) + props.get(RemoteRestConnector.CONNECTION_PORT_PROPERTY) + operationInterface.getName();
+        return String.join("|", operationInterface.getName(), props.get("protocol"), props.getOrDefault("verifyCert", "true"),
+                props.get(RemoteRestConnector.CONNECTION_HOST_PROPERTY), props.get(RemoteRestConnector.CONNECTION_PORT_PROPERTY));
     }
 
     @Override

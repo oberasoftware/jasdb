@@ -59,14 +59,14 @@
 
     <fileSets>
         <fileSet>
-            <directory>../src/main/resources</directory>
+            <directory>${project.basedir}/src/main/resources</directory>
             <includes>
                 <include>**/*.xml</include>
             </includes>
             <outputDirectory>configuration</outputDirectory>
         </fileSet>
         <fileSet>
-            <directory>../src/main/resources</directory>
+            <directory>${project.basedir}/src/main/resources</directory>
             <includes>
                 <include>**/*.sh</include>
                 <include>**/*.bat</include>

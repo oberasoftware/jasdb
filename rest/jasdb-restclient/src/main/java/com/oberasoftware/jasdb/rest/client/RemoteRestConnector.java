@@ -22,7 +22,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 
-import javax.net.ssl.*;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UnsupportedEncodingException;
@@ -62,6 +66,7 @@ public class RemoteRestConnector implements RemoteConnector {
 
     /* Connection properties */
     private String baseUrl;
+    private SSLSocketFactory socketFactory;
 
     public RemoteRestConnector(NodeInformation nodeInformation) throws ConfigurationException {
         loadHostAddress(nodeInformation);
@@ -76,8 +81,8 @@ public class RemoteRestConnector implements RemoteConnector {
             String port = (String)remoteProperties.get(CONNECTION_PORT_PROPERTY);
             String protocol = (String) remoteProperties.get(CONNECTION_PROTOCOL_PROPERTY);
 
-            if(remoteProperties.containsKey("verifyCert") && remoteProperties.get("verifyCert").equals("false")) {
-                disableCertificationValidation();
+            if ("https".equals(protocol) && "false".equals(remoteProperties.get("verifyCert"))) {
+                socketFactory = createUnverifiedSocketFactory();
             }
 
             if(protocol.equals("http") || protocol.equals("https")) {
@@ -98,7 +103,7 @@ public class RemoteRestConnector implements RemoteConnector {
         }
     }
 
-    private void disableCertificationValidation() throws ConfigurationException {
+    private SSLSocketFactory createUnverifiedSocketFactory() throws ConfigurationException {
         TrustManager[] trustAllCerts = new TrustManager[] {
                 new X509TrustManager() {
                     @Override
@@ -113,24 +118,17 @@ public class RemoteRestConnector implements RemoteConnector {
 
                     @Override
                     public X509Certificate[] getAcceptedIssuers() {
-                        return null;
+                        return new X509Certificate[0];
                     }
                 }
         };
         try {
-            SSLContext sc = SSLContext.getInstance("SSL");
+            SSLContext sc = SSLContext.getInstance("TLS");
             sc.init(null, trustAllCerts, new SecureRandom());
-            HttpsURLConnection.setDefaultSSLSocketFactory(sc.getSocketFactory());
+            return sc.getSocketFactory();
         } catch(NoSuchAlgorithmException | KeyManagementException e) {
             throw new ConfigurationException("Unable to disable SSL verification", e);
         }
-
-        HttpsURLConnection.setDefaultHostnameVerifier(new HostnameVerifier() {
-            @Override
-            public boolean verify(String s, SSLSession sslSession) {
-                return true;
-            }
-        });
     }
     
     @Override
@@ -173,14 +171,26 @@ public class RemoteRestConnector implements RemoteConnector {
     }
     
     protected ClientResponse doInternalRequest(RemotingContext context, String connectionString, Map<String, String> params, byte[] postStream, REQUEST_MODE mode) throws RemoteException {
+        return doInternalRequest(context, connectionString, params, postStream, mode, "application/json");
+    }
+
+    protected ClientResponse doInternalRequest(RemotingContext context, String connectionString, Map<String, String> params,
+                                               byte[] postStream, REQUEST_MODE mode, String contentType) throws RemoteException {
         HttpURLConnection urlConnection = null;
         try {
             URL url = getUrl(connectionString, params);
-            LOG.debug("Doing request to resource: {}", url);
+            LOG.debug("Sending REST request method={}", mode);
             urlConnection = (HttpURLConnection) url.openConnection();
+            if (socketFactory != null && urlConnection instanceof HttpsURLConnection https) {
+                https.setSSLSocketFactory(socketFactory);
+                https.setHostnameVerifier((host, session) -> true);
+            }
+            if (context.getUserSession() != null || "token".equals(connectionString)) {
+                urlConnection.setInstanceFollowRedirects(false);
+            }
             urlConnection.setRequestMethod(mode.toString());
             urlConnection.setRequestProperty("Accept-Charset", "UTF-8");
-            urlConnection.addRequestProperty("content-type", "application/json");
+            urlConnection.addRequestProperty("content-type", contentType);
             urlConnection.setRequestProperty(REQUESTCONTEXT, getRequestContext(context));
             if(context.getUserSession() != null) {
                 urlConnection.setRequestProperty("oauth_token", context.getUserSession().getAccessToken());
@@ -189,7 +199,9 @@ public class RemoteRestConnector implements RemoteConnector {
 
             if(postStream != null) {
                 urlConnection.setDoOutput(true);
-                urlConnection.getOutputStream().write(postStream);
+                try (var output = urlConnection.getOutputStream()) {
+                    output.write(postStream);
+                }
             } else {
                 urlConnection.connect();
             }
@@ -212,13 +224,10 @@ public class RemoteRestConnector implements RemoteConnector {
     }
 
     private ClientResponse handleResponse(ClientResponse response) throws RemoteException {
-        if(Range.closedOpen(200, 400).contains(response.getStatus())) {
+        if(Range.closedOpen(200, 300).contains(response.getStatus())) {
             return response;
         } else if(Range.closedOpen(400, 500).contains(response.getStatus())) {
             String responseEntity = response.getEntityAsString();
-            if(LOG.isDebugEnabled()) {
-                LOG.debug("Response: {}", responseEntity);
-            }
 
             try {
                 String message = "";
@@ -230,7 +239,6 @@ public class RemoteRestConnector implements RemoteConnector {
                 if(response.getStatus() == HttpStatus.NOT_FOUND.value()) {
                     throw new ResourceNotFoundException("No resource was found, " + message);
                 } else {
-                    LOG.error("Raw response: {}", responseEntity);
                     throw new RemoteException("Unable to execute remote operation: " + message + " statuscode: " + response.getStatus());
                 }
             } catch(RestException e) {
@@ -238,8 +246,7 @@ public class RemoteRestConnector implements RemoteConnector {
                 throw new RemoteException("Unable to execute remote operation: " + response.getStatus() + "(" + reason + ")");
             }
         } else {
-            String responseEntity = response.getEntityAsString();
-            LOG.error("Remote server response with an error: {}", responseEntity);
+            response.close();
             throw new RemoteException("Unable to execute remote operation: " + response.getStatus());
         }
     }

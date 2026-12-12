@@ -13,6 +13,10 @@
     <dependencies>
         <dependency>
             <groupId>com.oberasoftware</groupId>
+            <artifactId>jasdb-service</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.oberasoftware</groupId>
             <artifactId>jasdb_restservice</artifactId>
         </dependency>
         <dependency>
@@ -41,7 +45,6 @@
                         </goals>
                         <configuration>
                             <appendAssemblyId>false</appendAssemblyId>
-                            <archiveBaseDirectory>${project.build.directory}</archiveBaseDirectory>
                             <descriptors>
                                 <descriptor>src/assembly/assembly.xml</descriptor>
                             </descriptors>

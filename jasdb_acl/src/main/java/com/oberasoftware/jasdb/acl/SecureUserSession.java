@@ -2,32 +2,39 @@ package com.oberasoftware.jasdb.acl;
 
 import com.oberasoftware.jasdb.api.security.UserSession;
 import com.oberasoftware.jasdb.api.model.User;
-import com.oberasoftware.jasdb.api.security.CryptoEngine;
-import com.oberasoftware.jasdb.core.crypto.CryptoFactory;
-import com.oberasoftware.jasdb.api.exceptions.JasDBSecurityException;
-import com.oberasoftware.jasdb.api.exceptions.RuntimeJasDBException;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 
 /**
  * @author Renze de Vries
  */
 public class SecureUserSession implements UserSession {
-    private String sessionId;
-    private String encryptedContentKey;
-    private User user;
-    private String accessTokenHash;
+    private final String sessionId;
+    private final String encryptedContentKey;
+    private final User user;
+    private final byte[] accessTokenHash;
 
     public SecureUserSession(UserSession userSession) {
         this.sessionId = userSession.getSessionId();
         this.user = userSession.getUser();
         this.encryptedContentKey = userSession.getEncryptedContentKey();
 
+        accessTokenHash = digest(userSession.getAccessToken());
+    }
+
+    private static byte[] digest(String token) {
         try {
-            CryptoEngine cryptoEngine = CryptoFactory.getEngine();
-            String rSalt = cryptoEngine.generateSalt();
-            accessTokenHash = cryptoEngine.hash(rSalt, userSession.getAccessToken());
-        } catch(JasDBSecurityException e) {
-            throw new RuntimeJasDBException("Unable to hash token", e);
+            return MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is required by the Java runtime", e);
         }
+    }
+
+    public boolean matchesToken(String token) {
+        return token != null && MessageDigest.isEqual(accessTokenHash, digest(token));
     }
 
     @Override
@@ -42,7 +49,7 @@ public class SecureUserSession implements UserSession {
 
     @Override
     public String getAccessToken() {
-        return accessTokenHash;
+        return HexFormat.of().formatHex(accessTokenHash);
     }
 
     @Override

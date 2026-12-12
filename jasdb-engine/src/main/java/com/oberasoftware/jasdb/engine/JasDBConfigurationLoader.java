@@ -6,8 +6,7 @@ import com.oberasoftware.jasdb.api.exceptions.ConfigurationException;
 import com.oberasoftware.jasdb.api.exceptions.CoreConfigException;
 import com.oberasoftware.jasdb.core.utils.StringUtils;
 import com.oberasoftware.jasdb.core.utils.configuration.XMLConfiguration;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import com.oberasoftware.jasdb.api.exceptions.ConfigurationNotFoundException;
 import org.springframework.stereotype.Component;
 
 /**
@@ -15,28 +14,25 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class JasDBConfigurationLoader implements ConfigurationLoader {
-    private static final Logger LOG = LoggerFactory.getLogger(JasDBConfigurationLoader.class);
-
     private static final String FALLBACK_JASDB_XML = "default-jasdb.xml";
     private static final String JASDB_CONFIG = "jasdb.xml";
 
     private Configuration configuration;
 
     public JasDBConfigurationLoader() throws ConfigurationException {
+        String override = System.getProperty("jasdb-config");
         try {
-            String overrideConfigProperty = System.getProperty("jasdb-config");
-            if(StringUtils.stringEmpty(overrideConfigProperty)) {
-                this.configuration = XMLConfiguration.loadConfiguration(JASDB_CONFIG);
+            if (StringUtils.stringNotEmpty(override)) {
+                configuration = XMLConfiguration.loadConfiguration(override);
             } else {
-                LOG.info("Override configuration path specified: {}", overrideConfigProperty);
-                this.configuration = XMLConfiguration.loadConfiguration(overrideConfigProperty);
+                try {
+                    configuration = XMLConfiguration.loadConfiguration(JASDB_CONFIG);
+                } catch (ConfigurationNotFoundException e) {
+                    configuration = XMLConfiguration.loadConfiguration(FALLBACK_JASDB_XML);
+                }
             }
         } catch (CoreConfigException e) {
-            try {
-                this.configuration = XMLConfiguration.loadConfiguration(FALLBACK_JASDB_XML);
-            } catch(CoreConfigException ex) {
-                throw new ConfigurationException("Unable to load Default JasDB configuration file", ex);
-            }
+            throw new ConfigurationException("Unable to load JasDB configuration", e);
         }
     }
 

@@ -22,6 +22,9 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit4.SpringJUnit4ClassRunner;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.UUID;
 
 import static org.mockito.Mockito.when;
 
@@ -32,7 +35,7 @@ import static org.mockito.Mockito.when;
 @ContextConfiguration(locations = {"/jasdb-security-test.xml"})
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 public abstract class AbstractAuthorizationTest {
-    private static final String DEFAULT_ADMIN_PASS = "";
+    private static final String DEFAULT_ADMIN_PASS = UUID.randomUUID().toString();
     private static final String ADMIN_USER = "admin";
     private static final String TEST_INSTANCE = "INSTANCE1";
     private static final String TEST_BAG = "BAG1";
@@ -71,7 +74,15 @@ public abstract class AbstractAuthorizationTest {
 
     @BeforeClass
     public static void beforeClass() throws IOException {
+        var secret = Files.createTempFile("jasdb-test-secret", ".txt");
+        Files.writeString(secret, DEFAULT_ADMIN_PASS);
+        System.setProperty("jasdb.bootstrap-password-file", secret.toString());
         System.setProperty(HomeLocatorUtil.JASDB_HOME, temporaryFolder.newFolder().toString());
+    }
+
+    @AfterClass
+    public static void removeBootstrapPassword() throws IOException {
+        Files.deleteIfExists(Path.of(System.clearProperty("jasdb.bootstrap-password-file")));
     }
 
     @Before
@@ -90,7 +101,7 @@ public abstract class AbstractAuthorizationTest {
 
     @Test
     public void testOperationAdminGranted() throws Exception {
-        getOperation().doOperation(wrappedService, "admin", "");
+        getOperation().doOperation(wrappedService, "admin", DEFAULT_ADMIN_PASS);
     }
 
     @Test

@@ -45,9 +45,9 @@
         return "<a href=\"" + (this.htmlEncode(value)) + "\"><span class=\"q\">\"</span>" + (this.jsString(value)) + "<span class=\"q\">\"</span></a>";
       } else {
         multiline = '';
+        value = this.jsString(value);
         if (this.options.nl2br) {
           newLinePattern = /([^>\\r\\n]?)(\\r\\n|\\n\\r|\\r|\\n)/g;
-          value = this.jsString(value);
           if (newLinePattern.test(value)) {
             multiline = 'multiline';
           }

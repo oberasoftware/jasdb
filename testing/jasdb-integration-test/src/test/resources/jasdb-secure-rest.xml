@@ -1,0 +1,6 @@
+<jasdb>
+    <Storage><RecordWriter provider="transactional"/></Storage>
+    <Security Enabled="true"/>
+    <Services><Remote service="rest" port="0" Enabled="true" oauth="true"/></Services>
+    <Index Type="btree" pageSize="512"/>
+</jasdb>

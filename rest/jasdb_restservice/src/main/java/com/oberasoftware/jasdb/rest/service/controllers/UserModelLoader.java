@@ -39,8 +39,8 @@ public class UserModelLoader {
     }
 
     @RequestMapping(value = "/Users", produces = "application/json", method = GET)
-    public RestEntity loadModel(RequestContext requestContext) throws RestException {
-        return loadUserList(requestContext);
+    public RestEntity loadModel(HttpServletRequest request) throws RestException {
+        return loadUserList(ControllerUtil.getRequestContext(request));
     }
 
     private RestEntity loadUserList(RequestContext context) throws RestException {
